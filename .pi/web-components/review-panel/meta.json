@@ -1,0 +1,26 @@
+{
+  "title": "Review panel",
+  "description": "Stack a bar chart and a 1-5 star rating form in one card, composed from bar-chart and rating-form.",
+  "tags": ["compose", "review"],
+  "uses": ["bar-chart", "rating-form"],
+  "defaultData": {
+    "title": "Response quality",
+    "unit": "score",
+    "labels": ["Accuracy", "Tone", "Length"],
+    "values": [4, 3, 5],
+    "score": 4,
+    "comment": ""
+  },
+  "dataSchema": {
+    "type": "object",
+    "properties": {
+      "title": { "type": "string" },
+      "labels": { "type": "array" },
+      "values": { "type": "array" },
+      "score": { "type": "integer" },
+      "comment": { "type": "string" }
+    },
+    "required": ["values", "score"]
+  },
+  "a11y": "A bar chart above a five-star rating form; Tab moves through the stars, the comment field and Submit."
+}

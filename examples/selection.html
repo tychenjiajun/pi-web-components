@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ask user selection</title>
+<style>html,body{margin:0;background:#151821}</style>
+<ask-user-selection prompt="Which approach should we build?">
+  <span slot="description">Use ↑ / ↓ to choose, Tab to Continue, then Enter.</span>
+</ask-user-selection>
+<script type="module">
+class AskUserSelection extends HTMLElement {
+  static observedAttributes = ["prompt"];
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+  }
+  connectedCallback() {
+    if (this.shadowRoot.childElementCount) return;
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host{display:grid;min-height:100vh;place-items:center;padding:24px;color:#eef2ff;font:20px system-ui,sans-serif;background:#151821}
+        *{box-sizing:border-box} form{width:min(100%,680px);padding:28px;border:1px solid #3c4761;border-radius:18px;background:#202636}
+        h1{font-size:28px;margin:0 0 10px} .description{color:#bdc7df;line-height:1.5;margin:0 0 22px}
+        fieldset{border:0;padding:0;margin:0} legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+        label{display:flex;align-items:center;gap:14px;padding:16px;margin:10px 0;border:2px solid #45516d;border-radius:12px;cursor:pointer}
+        label:has(input:checked){background:#2c4268;border-color:#7cb4ff} label:focus-within{outline:3px solid #ffdb86;outline-offset:3px}
+        input{width:22px;height:22px;accent-color:#87b8ff} button{font:inherit;font-weight:700;padding:12px 24px;margin-top:18px;border:0;border-radius:10px;background:#9dc4ff;color:#10223e;cursor:pointer}
+        button:focus-visible{outline:3px solid #ffdb86;outline-offset:4px}
+      </style>
+      <form>
+        <h1></h1>
+        <p class="description"><slot name="description">Select one option to continue.</slot></p>
+        <fieldset><legend>Implementation approach</legend>
+          <label><input type="radio" name="choice" value="prototype" checked>Build a working prototype</label>
+          <label><input type="radio" name="choice" value="design">Explore the design first</label>
+          <label><input type="radio" name="choice" value="tests">Start with integration tests</label>
+        </fieldset>
+        <button type="submit">Continue →</button>
+      </form>`;
+    this.updatePrompt();
+    this.shadowRoot.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      // A normal DOM event crosses the shadow boundary via composed:true.
+      form.dispatchEvent(new CustomEvent("pi:submit", {
+        detail: { choice: new FormData(form).get("choice") },
+        bubbles: true,
+        composed: true,
+      }));
+    });
+    requestAnimationFrame(() => this.shadowRoot.querySelector("input").focus());
+  }
+  attributeChangedCallback() { this.updatePrompt(); }
+  updatePrompt() {
+    const heading = this.shadowRoot.querySelector("h1");
+    if (heading) heading.textContent = this.getAttribute("prompt") || "Choose an option";
+  }
+}
+customElements.define("ask-user-selection", AskUserSelection);
+</script>
+</html>

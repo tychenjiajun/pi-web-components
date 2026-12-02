@@ -1,0 +1,16 @@
+{
+  "title": "Example widget",
+  "description": "Replace with one concrete sentence: what this shows and when to use it.",
+  "tags": ["example"],
+  "defaultData": {
+    "label": "Example"
+  },
+  "dataSchema": {
+    "type": "object",
+    "properties": {
+      "label": { "type": "string" }
+    },
+    "required": ["label"]
+  },
+  "a11y": "One sentence describing what the surface shows and how it is operated."
+}

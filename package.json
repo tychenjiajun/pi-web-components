@@ -1,0 +1,63 @@
+{
+  "name": "pi-web-components",
+  "version": "0.6.0",
+  "description": "Render standards-native Web Components inside the Pi terminal with Pixel and return structured interaction results.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "web-components",
+    "custom-elements",
+    "generative-ui"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  },
+  "files": [
+    "index.ts",
+    "src/",
+    "skills/",
+    "docs/",
+    "examples/",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "scripts/",
+    "NOTICE"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "setup:pixel": "node scripts/setup-pixel.mjs",
+    "test": "tsx --test --test-concurrency=1 test/*.test.ts",
+    "test:unit": "tsx --test test/protocol.test.ts test/components.test.ts test/input.test.ts test/pixel-unit.test.ts test/cards.test.ts test/extension.test.ts test/tool-row.test.ts",
+    "test:pixel": "tsx --test test/pixel-unit.test.ts test/pixel.test.ts",
+    "test:pixel-tui": "python3 test/tui-smoke.py"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@zenbu-labs/pixel": "0.3.7",
+    "react": "18.3.1"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.7.0",
+    "@earendil-works/pi-tui": "^1.7.0",
+    "typebox": "^1.0.0"
+  },
+  "devDependencies": {
+    "@xterm/headless": "6.0.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-tui": "1.7.0",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.20.0",
+    "typebox": "^1.4.7",
+    "typescript": "^5.9.3"
+  }
+}

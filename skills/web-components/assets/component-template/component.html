@@ -1,0 +1,38 @@
+<example-widget></example-widget>
+<script type="module">
+  // Copy this directory, then rename BOTH the tag and the define() call so the
+  // component name matches its directory name.
+  class ExampleWidget extends HTMLElement {
+    connectedCallback() {
+      const model = window.pi?.model ?? { label: "Example" };
+      const root = this.attachShadow({ mode: "open" });
+      root.innerHTML = `
+        <style>
+          :host { display: block; padding: 16px 18px; font: 20px/1.4 system-ui, sans-serif; color: #edf2ff; }
+          h1 { margin: 0 0 12px; font-size: 22px; font-weight: 600; }
+          p { margin: 0 0 16px; color: #aab4cf; }
+          button {
+            font: inherit; padding: 10px 18px; border-radius: 10px; cursor: pointer;
+            color: inherit; background: #20242f; border: 1px solid #4a5470;
+          }
+          button:hover { background: #2a3040; }
+          button:focus-visible { outline: 3px solid #ffb020; outline-offset: 2px; }
+          button.primary { background: #3b6ef5; border-color: #7aa2ff; }
+        </style>
+        <h1></h1>
+        <p>Press Enter to confirm. Escape or Ctrl+Q closes the card.</p>
+        <button class="primary" type="button">Confirm</button>
+      `;
+      root.querySelector("h1").textContent = String(model.label ?? "Example");
+      root.querySelector("button").addEventListener("click", () => {
+        this.dispatchEvent(new CustomEvent("pi:submit", {
+          detail: { confirmed: true, label: model.label ?? null },
+          bubbles: true,
+          composed: true,
+        }));
+      });
+      root.querySelector("button").focus();
+    }
+  }
+  customElements.define("example-widget", ExampleWidget);
+</script>

@@ -1,0 +1,75 @@
+<rating-form></rating-form>
+<script type="module">
+  class RatingForm extends HTMLElement {
+    connectedCallback() {
+      const model = window.pi?.model ?? {};
+      const root = this.attachShadow({ mode: "open" });
+      root.innerHTML = `
+        <style>
+          :host { display: block; padding: 14px 18px; font: 18px/1.35 system-ui, sans-serif; color: #edf2ff; }
+          h1 { margin: 0 0 10px; font-size: 20px; font-weight: 600; }
+          .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+          .stars { display: flex; gap: 6px; }
+          button.star {
+            font: inherit; width: 46px; height: 40px; border-radius: 10px; cursor: pointer;
+            color: inherit; background: #20242f; border: 1px solid #4a5470;
+          }
+          button.star[aria-pressed="true"] { background: #3b6ef5; border-color: #7aa2ff; }
+          button:focus-visible, input:focus-visible { outline: 3px solid #ffb020; outline-offset: 2px; }
+          label { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: #c7d0e6; }
+          input {
+            font: inherit; flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px;
+            color: inherit; background: #20242f; border: 1px solid #4a5470;
+          }
+          footer { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+          .hint { color: #aab4cf; font-size: 16px; }
+          button.submit {
+            font: inherit; padding: 10px 18px; border-radius: 10px; cursor: pointer;
+            color: #fff; background: #3b6ef5; border: 1px solid #7aa2ff;
+          }
+          button.submit:hover { background: #4a7cff; }
+        </style>
+        <h1>How was this answer?</h1>
+        <div class="row">
+          <div class="stars" role="group" aria-label="Rating from 1 to 5 stars"></div>
+          <span class="hint" aria-live="polite"></span>
+        </div>
+        <label>Comment <input type="text" maxlength="200" placeholder="optional"></label>
+        <footer>
+          <span class="hint">Enter submits · Ctrl+Q closes</span>
+          <button class="submit" type="button">Submit rating</button>
+        </footer>
+      `;
+      const stars = root.querySelector(".stars");
+      const hint = root.querySelector(".hint");
+      const comment = root.querySelector("input");
+      let score = Number.isInteger(model.score) ? Math.min(5, Math.max(1, model.score)) : 3;
+      comment.value = typeof model.comment === "string" ? model.comment.slice(0, 200) : "";
+
+      const paint = () => {
+        stars.replaceChildren();
+        for (let value = 1; value <= 5; value++) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "star";
+          button.textContent = value + "★";
+          button.setAttribute("aria-label", value + (value === 1 ? " star" : " stars"));
+          button.setAttribute("aria-pressed", String(value === score));
+          button.addEventListener("click", () => { score = value; paint(); });
+          stars.append(button);
+        }
+        hint.textContent = score + " of 5";
+      };
+      paint();
+      const submit = () => this.dispatchEvent(new CustomEvent("pi:submit", {
+        detail: { score, comment: comment.value.trim() },
+        bubbles: true,
+        composed: true,
+      }));
+      root.querySelector(".submit").addEventListener("click", submit);
+      comment.addEventListener("keydown", (event) => { if (event.key === "Enter") submit(); });
+      root.querySelector("button.star").focus();
+    }
+  }
+  customElements.define("rating-form", RatingForm);
+</script>

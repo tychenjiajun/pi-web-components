@@ -1,0 +1,63 @@
+<bar-chart></bar-chart>
+<script type="module">
+  class BarChart extends HTMLElement {
+    connectedCallback() {
+      const model = window.pi?.model ?? {};
+      const values = (Array.isArray(model.values) ? model.values : [])
+        .map(Number).filter(Number.isFinite).slice(0, 6);
+      const labels = Array.isArray(model.labels) ? model.labels : [];
+      const title = typeof model.title === "string" && model.title.trim() ? model.title : "Series";
+      const unit = typeof model.unit === "string" ? model.unit : "";
+      const peak = Math.max(1, ...values);
+
+      const root = this.attachShadow({ mode: "open" });
+      root.innerHTML = `
+        <style>
+          :host { display: block; padding: 14px 18px; font: 17px/1.3 system-ui, sans-serif; color: #edf2ff; }
+          header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+          h1 { margin: 0; font-size: 19px; font-weight: 600; }
+          .unit { color: #aab4cf; font-size: 15px; }
+          ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+          li { display: grid; grid-template-columns: 64px minmax(0, 1fr) 52px; align-items: center; gap: 10px; }
+          .label { color: #c7d0e6; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .track { height: 16px; border-radius: 6px; background: #232838; overflow: hidden; }
+          .bar { height: 100%; border-radius: 6px; background: linear-gradient(90deg, #3b6ef5, #7aa2ff); }
+          .value { font-variant-numeric: tabular-nums; text-align: right; color: #e8eeff; }
+          .empty { color: #aab4cf; }
+        </style>
+        <header><h1></h1><span class="unit"></span></header>
+        <ol role="img"></ol>
+      `;
+      root.querySelector("h1").textContent = title;
+      root.querySelector(".unit").textContent = unit;
+      const list = root.querySelector("ol");
+      list.setAttribute("aria-label", title + ": " + values.map((value, index) => (labels[index] ?? index + 1) + " " + value).join(", "));
+
+      if (!values.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty";
+        empty.textContent = "No values to plot.";
+        root.append(empty);
+        return;
+      }
+      values.forEach((value, index) => {
+        const item = document.createElement("li");
+        const label = document.createElement("span");
+        label.className = "label";
+        label.textContent = String(labels[index] ?? index + 1);
+        const track = document.createElement("span");
+        track.className = "track";
+        const bar = document.createElement("span");
+        bar.className = "bar";
+        bar.style.width = Math.max(2, Math.round(value / peak * 100)) + "%";
+        track.append(bar);
+        const amount = document.createElement("span");
+        amount.className = "value";
+        amount.textContent = String(value);
+        item.append(label, track, amount);
+        list.append(item);
+      });
+    }
+  }
+  customElements.define("bar-chart", BarChart);
+</script>

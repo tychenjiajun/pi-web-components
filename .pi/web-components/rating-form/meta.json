@@ -1,0 +1,18 @@
+{
+  "title": "Rating",
+  "description": "Collect a 1-5 star rating with an optional one-line comment.",
+  "tags": ["feedback", "form", "review"],
+  "defaultData": {
+    "score": 3,
+    "comment": ""
+  },
+  "dataSchema": {
+    "type": "object",
+    "properties": {
+      "score": { "type": "integer" },
+      "comment": { "type": "string" }
+    },
+    "required": ["score"]
+  },
+  "a11y": "Five star buttons, Tab to move between stars and the comment field, Enter or the Submit button to send the rating."
+}

@@ -1,0 +1,22 @@
+{
+  "title": "Bar chart",
+  "description": "Compare up to six labelled values as a horizontal bar chart.",
+  "tags": ["chart", "visualization", "read-only"],
+  "defaultData": {
+    "title": "Weekly builds",
+    "unit": "builds",
+    "labels": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+    "values": [12, 18, 9, 22, 15]
+  },
+  "dataSchema": {
+    "type": "object",
+    "properties": {
+      "title": { "type": "string" },
+      "unit": { "type": "string" },
+      "labels": { "type": "array" },
+      "values": { "type": "array" }
+    },
+    "required": ["values"]
+  },
+  "a11y": "A horizontal bar chart. Its title, unit and every label/value pair are also printed as text beside the bars."
+}

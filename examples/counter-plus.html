@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Counter</title>
+<style>
+  html, body { margin: 0; background: #151821; }
+</style>
+<counter-plus></counter-plus>
+<script type="module">
+class CounterPlus extends HTMLElement {
+  constructor() {
+    super();
+    this.count = 0;
+    this.step = 1;
+    this.min = -99;
+    this.max = 99;
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        :host {
+          display: grid; place-items: center; min-height: 100vh;
+          background: #151821; color: #edf2ff;
+          font: 16px/1.4 system-ui, sans-serif;
+        }
+        main { width: min(92vw, 460px); text-align: center; padding: 24px; }
+        h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: .08em; text-transform: uppercase; color: #8ea2c8; }
+        output {
+          display: block; margin: 12px 0 4px;
+          font-size: clamp(64px, 18vw, 112px); font-weight: 800;
+          line-height: 1; font-variant-numeric: tabular-nums;
+          color: #edf2ff; transition: color .15s ease, transform .15s ease;
+        }
+        output.at-limit { color: #ff9e9e; }
+        output.pulse { transform: scale(1.06); }
+        #range { font-size: 13px; color: #7d8aa6; margin-bottom: 20px; }
+        .row { display: flex; gap: 12px; justify-content: center; }
+        button {
+          font: inherit; cursor: pointer; border: 0; border-radius: 12px;
+          background: #232a3a; color: #dfe7f7;
+          min-width: 64px; min-height: 56px; padding: 12px 18px;
+          transition: background .12s ease, transform .06s ease;
+        }
+        button:hover { background: #2d364a; }
+        button:active { transform: translateY(1px); }
+        button:focus-visible { outline: 3px solid #ffdb86; outline-offset: 3px; }
+        button:disabled { opacity: .35; cursor: not-allowed; }
+        #dec, #inc { font-size: 26px; font-weight: 700; background: #2a3654; }
+        #dec:hover, #inc:hover { background: #35446a; }
+        .steps { display: flex; gap: 8px; justify-content: center; margin: 18px 0; }
+        .steps button { min-height: 40px; min-width: 48px; font-size: 14px; }
+        .steps button[aria-pressed="true"] { background: #9dc4ff; color: #10223e; font-weight: 700; }
+        #reset { background: transparent; border: 1px solid #3a4358; color: #a9b6d0; min-height: 40px; font-size: 14px; }
+        #submit {
+          width: 100%; margin-top: 18px; min-height: 56px;
+          background: #9dc4ff; color: #10223e; font-weight: 700;
+        }
+        #submit:hover { background: #b7d3ff; }
+        p { margin: 18px 0 0; font-size: 13px; color: #6f7c96; }
+        kbd {
+          font: inherit; font-size: 12px; padding: 1px 6px;
+          border: 1px solid #3a4358; border-radius: 5px; background: #1c2230;
+        }
+        .sr-only {
+          position: absolute; width: 1px; height: 1px; overflow: hidden;
+          clip: rect(0 0 0 0); white-space: nowrap;
+        }
+      </style>
+      <main>
+        <h1>Counter</h1>
+        <output id="value" role="status" aria-live="polite" aria-atomic="true">0</output>
+        <div id="range">range -99 … 99</div>
+        <div class="row">
+          <button id="dec" aria-label="Decrease">−</button>
+          <button id="reset">Reset</button>
+          <button id="inc" aria-label="Increase">+</button>
+        </div>
+        <div class="steps" role="group" aria-label="Step size">
+          <button data-step="1" aria-pressed="true">1</button>
+          <button data-step="5" aria-pressed="false">5</button>
+          <button data-step="10" aria-pressed="false">10</button>
+        </div>
+        <button id="submit">Submit</button>
+        <p><kbd>↑</kbd> <kbd>↓</kbd> change · <kbd>R</kbd> reset · <kbd>Enter</kbd> submit · <kbd>Ctrl</kbd>+<kbd>Q</kbd> close</p>
+      </main>`;
+    this.valueEl = root.getElementById("value");
+    this.incBtn = root.getElementById("inc");
+    this.decBtn = root.getElementById("dec");
+
+    this.incBtn.onclick = () => this.setCount(this.count + this.step);
+    this.decBtn.onclick = () => this.setCount(this.count - this.step);
+    root.getElementById("reset").onclick = () => this.setCount(0);
+    root.getElementById("submit").onclick = () => this.submit();
+    root.querySelectorAll("[data-step]").forEach((btn) => {
+      btn.onclick = () => this.setStep(Number(btn.dataset.step));
+    });
+  }
+
+  connectedCallback() {
+    this.addEventListener("keydown", (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowUp" || e.key === "+" || e.key === "=") {
+        e.preventDefault(); this.setCount(this.count + this.step);
+      } else if (e.key === "ArrowDown" || e.key === "-") {
+        e.preventDefault(); this.setCount(this.count - this.step);
+      } else if (e.key === "r" || e.key === "R") {
+        e.preventDefault(); this.setCount(0);
+      }
+    });
+    requestAnimationFrame(() => this.incBtn.focus());
+  }
+
+  setStep(step) {
+    this.step = step;
+    this.shadowRoot.querySelectorAll("[data-step]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(Number(btn.dataset.step) === step));
+    });
+    this.render();
+  }
+
+  setCount(next) {
+    const clamped = Math.max(this.min, Math.min(this.max, next));
+    if (clamped === this.count && next !== clamped) this.flash();
+    this.count = clamped;
+    this.render();
+    if (clamped !== next) this.flash();
+  }
+
+  flash() {
+    this.valueEl.classList.remove("pulse");
+    void this.valueEl.offsetWidth;
+    this.valueEl.classList.add("pulse");
+    setTimeout(() => this.valueEl.classList.remove("pulse"), 150);
+  }
+
+  render() {
+    this.valueEl.value = String(this.count);
+    this.valueEl.textContent = (this.count > 0 ? "+" : "") + this.count;
+    this.valueEl.classList.toggle("at-limit", this.count === this.min || this.count === this.max);
+    this.valueEl.setAttribute("aria-label", `Count ${this.count}, step ${this.step}`);
+    this.decBtn.disabled = this.count <= this.min;
+    this.incBtn.disabled = this.count >= this.max;
+    this.shadowRoot.getElementById("range").textContent =
+      `range ${this.min} … ${this.max} · step ${this.step}`;
+  }
+
+  submit() {
+    this.dispatchEvent(new CustomEvent("pi:submit", {
+      detail: { count: this.count, step: this.step, min: this.min, max: this.max },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+}
+customElements.define("counter-plus", CounterPlus);
+</script>
+</html>
