@@ -25,6 +25,7 @@
     "skills/",
     "docs/",
     "examples/",
+    ".pi/web-components/",
     "README.md",
     "README.zh-CN.md",
     "LICENSE",

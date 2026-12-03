@@ -2,15 +2,14 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { MAX_HTML_BYTES, MAX_RESULT_BYTES, parseSubmission, type JsonValue } from "./protocol.js";
-export { checkData } from "./check-data.js";
+import { checkData } from "./check-data.js";
+export { checkData };
 
 export const COMPONENT_FILE = "component.html";
 export const META_FILE = "meta.json";
 export const REGISTRY_DIR = "web-components";
 export const MAX_META_BYTES = 64 * 1024;
 export const NAME_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
-/** Extra bytes the injected model bridge needs on top of the component HTML. */
-const BRIDGE_RESERVE = 4096;
 
 export type ComponentSource = "path" | "project" | "global";
 
@@ -199,7 +198,8 @@ async function resolveReference(reference: string, options: RegistryOptions | un
 }
 
 async function pathTarget(reference: string, options: RegistryOptions | undefined, baseDir: string): Promise<Target> {
-  const expanded = reference.startsWith("~") ? join(options?.home ?? homedir(), reference.slice(1)) : reference;
+  const home = options?.home ?? homedir();
+  const expanded = reference === "~" ? home : reference.startsWith("~/") ? join(home, reference.slice(2)) : reference;
   const target = isAbsolute(expanded) ? expanded : resolve(baseDir, expanded);
   const info = await stat(target).catch(() => undefined);
   if (!info) throw new ComponentError("UNKNOWN_COMPONENT", "No component at " + target + ".");
@@ -210,7 +210,9 @@ async function pathTarget(reference: string, options: RegistryOptions | undefine
 
 async function findNamed(root: string, name: string): Promise<{ source: "file" | "dir"; path: string } | undefined> {
   const dir = join(root, name);
-  if (await isDirectory(dir)) return { source: "dir", path: dir };
+  // A directory only shadows the sibling <name>.html when it actually looks
+  // like a component; otherwise fall through to the file.
+  if (await isDirectory(dir) && (await hasFile(join(dir, COMPONENT_FILE)) || await hasFile(join(dir, META_FILE)))) return { source: "dir", path: dir };
   const file = join(root, name + ".html");
   if (await hasFile(file)) return { source: "file", path: file };
   return undefined;
@@ -233,7 +235,7 @@ async function loadTarget(target: Target, options?: RegistryOptions): Promise<Co
     html: bundle.parts.length > 1 ? bundle.parts.join("\n") : root.html,
     dependencies: [...bundle.dependencies],
     warnings: [...new Set(bundle.warnings)],
-  }, bundle.parts.length > 1);
+  }, bundle.parts.length > 1, target.kind === "dir");
 }
 
 async function collect(target: Target, options: RegistryOptions | undefined, bundle: Bundle): Promise<ComponentDefinition> {
@@ -334,10 +336,10 @@ function definedTags(html: string): string[] {
   return [...tags];
 }
 
-function finish(definition: ComponentDefinition, composed = false): ComponentDefinition {
+function finish(definition: ComponentDefinition, composed = false, strict = false): ComponentDefinition {
   if (!definition.html.trim()) throw new ComponentError("INVALID_COMPONENT", definition.file + " is empty.");
-  if (Buffer.byteLength(definition.html, "utf8") > MAX_HTML_BYTES - BRIDGE_RESERVE) {
-    throw new ComponentError("TOO_LARGE", definition.file + " exceeds the " + Math.floor((MAX_HTML_BYTES - BRIDGE_RESERVE) / 1024) + " KiB component limit. Split assets or reduce inline data.");
+  if (Buffer.byteLength(definition.html, "utf8") > MAX_HTML_BYTES) {
+    throw new ComponentError("TOO_LARGE", definition.file + " exceeds the 256 KiB HTML limit. The injected model and metadata share that budget.");
   }
   const violations = lintHtml(definition.html);
   if (violations.length) {
@@ -345,6 +347,44 @@ function finish(definition: ComponentDefinition, composed = false): ComponentDef
     const extra = violations.length > 1 ? " (+" + (violations.length - 1) + " more contract violations)" : "";
     const where = composed ? "composed bundle line " + first.line : COMPONENT_FILE + ":" + first.line;
     throw new ContractViolationError(first.code, where + ": " + first.message + extra, violations);
+  }
+  // A directory component is the normative component.html form: it must call
+  // customElements.define and own at most one literal element. A runtime-computed
+  // name is allowed (the static scan cannot see it). Standalone .html files are
+  // ad-hoc and may be plain markup.
+  if (strict && !composed) {
+    const defines = definedTags(definition.html);
+    const defineCalls = definition.html.match(/customElements\.define\s*\(/g)?.length ?? 0;
+    if (defineCalls === 0) {
+      throw new ComponentError("INVALID_COMPONENT", definition.file + " must call customElements.define(...) once; found none.");
+    }
+    if (defines.length > 1) {
+      throw new ComponentError("INVALID_COMPONENT", definition.file + " defines more than one custom element; a component owns exactly one.");
+    }
+    const tag = defines[0];
+    // A name computed at runtime is invisible to the static scan; it is allowed
+    // here (and already supported by dependency discovery), but a literal name
+    // must be a valid hyphenated custom-element name.
+    if (tag && (!NAME_PATTERN.test(tag) || !tag.includes("-"))) {
+      throw new ComponentError("INVALID_COMPONENT", definition.file + " defines <" + tag + ">; custom-element names must be lowercase, hyphenated and match " + NAME_PATTERN + ".");
+    }
+  }
+  // The bridge carries the data model and the full meta (including dataSchema and
+  // defaultData), so validate the combined default presentation instead of
+  // assuming a fixed reserve. Caller-supplied data is checked again when composed.
+  try {
+    composeComponentHtml(definition.html, {
+      component: definition.name,
+      source: definition.source,
+      title: definition.meta.title,
+      model: definition.meta.defaultData ?? null,
+      meta: definition.meta,
+    });
+  } catch (error) {
+    if (error instanceof ComponentError && error.code === "TOO_LARGE") {
+      throw new ComponentError("TOO_LARGE", definition.file + ": " + error.message);
+    }
+    throw error;
   }
   return definition;
 }
@@ -386,8 +426,13 @@ async function readMeta(dir: string): Promise<ComponentMeta> {
   if (meta.dataSchema !== undefined && !isRecord(meta.dataSchema)) throw new ComponentError("INVALID_META", 'meta.json: "dataSchema" must be a JSON Schema object.');
   if (meta.autoUses !== undefined && typeof meta.autoUses !== "boolean") throw new ComponentError("INVALID_META", 'meta.json: "autoUses" must be a boolean.');
   if (meta.a11y !== undefined && typeof meta.a11y !== "string") throw new ComponentError("INVALID_META", 'meta.json: "a11y" must be a string.');
+  const dataSchema = meta.dataSchema as Record<string, unknown> | undefined;
   let defaultData: JsonValue | undefined;
-  if (meta.defaultData !== undefined) defaultData = normalizeJson(meta.defaultData, "meta.json: defaultData");
+  if (meta.defaultData !== undefined) {
+    defaultData = normalizeJson(meta.defaultData, "meta.json: defaultData");
+    const problems = checkData(dataSchema, defaultData);
+    if (problems.length) throw new ComponentError("INVALID_DATA", 'meta.json: defaultData does not match dataSchema: ' + problems.join("; ") + ".");
+  }
   return {
     name: claimed,
     title: title.trim(),
@@ -396,7 +441,7 @@ async function readMeta(dir: string): Promise<ComponentMeta> {
     uses,
     autoUses: meta.autoUses === false ? false : undefined,
     defaultData,
-    dataSchema: meta.dataSchema as Record<string, unknown> | undefined,
+    dataSchema,
     a11y: typeof meta.a11y === "string" ? meta.a11y.slice(0, 500) : undefined,
     version: typeof meta.version === "number" ? meta.version : undefined,
   };
@@ -448,8 +493,9 @@ export function composeComponentHtml(html: string, injection: Injection): string
     'document.addEventListener("DOMContentLoaded",()=>document.dispatchEvent(new CustomEvent("pi:data",{detail:pi.model,bubbles:true})),{once:true});' +
     "})()</script>";
   const composed = bridge + html;
-  if (Buffer.byteLength(composed, "utf8") > MAX_HTML_BYTES) {
-    throw new ComponentError("TOO_LARGE", "The component plus its injected data exceeds the 256 KiB limit.");
+  const bytes = Buffer.byteLength(composed, "utf8");
+  if (bytes > MAX_HTML_BYTES) {
+    throw new ComponentError("TOO_LARGE", "The component HTML plus its injected model and metadata is " + Math.ceil(bytes / 1024) + " KiB; the combined limit is 256 KiB. Reduce the HTML, the data model, or meta.json (dataSchema/defaultData).");
   }
   return composed;
 }

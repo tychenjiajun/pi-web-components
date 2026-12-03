@@ -112,6 +112,9 @@ export class PixelBrowser {
       });
     });
     await new Promise<void>((resolve,reject)=>{this.server!.once("error",reject);this.server!.listen(socketPath,resolve)});
+    // The startup listener above is one-shot. Keep a persistent handler so a
+    // later accept error is reported (and does not become an unhandled 'error').
+    this.server.on("error",(error)=>{if(!this.closed)this.fail(error)});
     await chmod(socketPath,0o600);
     if(this.closed)return;
     // Minimal environment: no provider credentials, NODE_OPTIONS, Electron Node

@@ -27,7 +27,7 @@ const options = (wc: { project: string; root: string }) => ({ cwd: join(wc.proje
 
 test("component contract: meta.json drives title, purpose, defaults and interaction", async () => {
   const wc = await workspace();
-  await component(join(wc.global, "rating-form"), "<rating-form></rating-form>", {
+  await component(join(wc.global, "rating-form"), '<rating-form></rating-form><script>customElements.define("rating-form", class extends HTMLElement {})</script>', {
     description: "Collects a 1–5 star rating with an optional comment.",
     tags: ["feedback", "form"],
     defaultData: { score: 3 },
@@ -93,9 +93,9 @@ test("the injected bridge exposes window.pi.model before any component script", 
 
 test("names resolve project-first, then globally, and paths work for ad-hoc components", async () => {
   const wc = await workspace();
-  await component(join(wc.project, ".pi", "web-components", "shared"), "<p>project</p>", { description: "project copy" });
-  await component(join(wc.global, "shared"), "<p>global</p>", { description: "global copy" });
-  await component(join(wc.global, "solo"), "<p>solo</p>", { description: "only global" });
+  await component(join(wc.project, ".pi", "web-components", "shared"), '<shared-widget></shared-widget><script>customElements.define("shared-widget", class extends HTMLElement {})</script>', { description: "project copy" });
+  await component(join(wc.global, "shared"), '<global-widget></global-widget><script>customElements.define("global-widget", class extends HTMLElement {})</script>', { description: "global copy" });
+  await component(join(wc.global, "solo"), '<solo-widget></solo-widget><script>customElements.define("solo-widget", class extends HTMLElement {})</script>', { description: "only global" });
   const opts = options(wc);
 
   const shared = await resolveComponent("shared", opts);
@@ -106,7 +106,7 @@ test("names resolve project-first, then globally, and paths work for ad-hoc comp
   assert.equal(solo.source, "global");
 
   const forcedGlobal = await resolveComponent("global:shared", opts);
-  assert.equal(forcedGlobal.html, "<p>global</p>");
+  assert.match(forcedGlobal.html, /customElements\.define\("global-widget"/);
 
   await writeFile(join(wc.root, "scratch.html"), "<p>scratch</p>");
   const scratch = await resolveComponent(join(wc.root, "scratch.html"), opts);
@@ -124,9 +124,9 @@ test("names resolve project-first, then globally, and paths work for ad-hoc comp
 
 test("listing reports both registries, shadowing and malformed components", async () => {
   const wc = await workspace();
-  await component(join(wc.project, ".pi", "web-components", "shared"), "<p>project</p>", { description: "project copy" });
-  await component(join(wc.global, "shared"), "<p>global</p>", { description: "global copy" });
-  await component(join(wc.global, "zebra-chart"), "<zebra-chart></zebra-chart>", {
+  await component(join(wc.project, ".pi", "web-components", "shared"), '<shared-widget></shared-widget><script>customElements.define("shared-widget", class extends HTMLElement {})</script>', { description: "project copy" });
+  await component(join(wc.global, "shared"), '<global-widget></global-widget><script>customElements.define("global-widget", class extends HTMLElement {})</script>', { description: "global copy" });
+  await component(join(wc.global, "zebra-chart"), '<zebra-chart></zebra-chart><script>customElements.define("zebra-chart", class extends HTMLElement {})</script>', {
     description: "Display a series.", dataSchema: { properties: { series: { type: "array" } }, required: ["series"] },
   });
   await writeFile(join(wc.global, "single.html"), "<p>single</p>");
@@ -225,6 +225,39 @@ test("data models are bounded JSON and are checked against the component schema"
   assert.deepEqual(checkData(schema, { score: 4.5, note: 2 }), ['data.score must be integer', "data.note must be string"]);
 });
 
+test("directory components must define exactly one hyphenated custom element", async () => {
+  const wc = await workspace();
+  await component(join(wc.global, "plain-card"), "<plain-card></plain-card>", { description: "plain" });
+  await assert.rejects(() => loadComponent(join(wc.global, "plain-card"), "global"), /must call customElements\.define/);
+  await component(join(wc.global, "two-card"), '<two-card></two-card><script>customElements.define("two-card", class extends HTMLElement {}); customElements.define("other-card", class extends HTMLElement {})</script>', { description: "two" });
+  await assert.rejects(() => loadComponent(join(wc.global, "two-card"), "global"), /more than one custom element/);
+  await component(join(wc.global, "no-hyphen"), '<nohyphen></nohyphen><script>customElements.define("nohyphen", class extends HTMLElement {})</script>', { description: "bad tag" });
+  await assert.rejects(() => loadComponent(join(wc.global, "no-hyphen"), "global"), /lowercase, hyphenated/);
+  // Standalone .html paths remain ad-hoc and may be plain markup.
+  await writeFile(join(wc.global, "static.html"), "<p>static</p>");
+  assert.equal((await resolveComponent(join(wc.global, "static.html"), options(wc))).name, "static");
+});
+
+test("meta.json defaultData is checked against dataSchema", async () => {
+  const wc = await workspace();
+  await component(join(wc.global, "bad-default"), '<bad-default></bad-default><script>customElements.define("bad-default", class extends HTMLElement {})</script>', {
+    defaultData: { score: "x" },
+    dataSchema: { type: "object", required: ["score"], properties: { score: { type: "number" } } },
+  });
+  await assert.rejects(() => loadComponent(join(wc.global, "bad-default"), "global"), /defaultData does not match dataSchema/);
+});
+
+test("the bridge budget includes the data model and meta.json payload", async () => {
+  const wc = await workspace();
+  const html = '<budget-card></budget-card><script>customElements.define("budget-card", class extends HTMLElement {})</script>' + "x".repeat(200 * 1024);
+  await component(join(wc.global, "budget-card"), html, { description: "budget", dataSchema: { type: "object", description: "d".repeat(60 * 1024) } });
+  await assert.rejects(() => loadComponent(join(wc.global, "budget-card"), "global"), (error: unknown) => {
+    assert.ok(error instanceof ComponentError);
+    assert.equal(error.code, "TOO_LARGE");
+    assert.match(error.message, /combined limit is 256 KiB/);
+    return true;
+  });
+});
 test("the components shipped in this repository satisfy the contract", async () => {
   const repo = new URL("..", import.meta.url).pathname;
   const listing = await listComponents({ cwd: repo, home: join(tmpdir(), "pi-wc-unused-home") });

@@ -6,7 +6,9 @@ the inline terminal card. Writing a component means writing files — no build
 step, no registration call, no bundler.
 
 This document is the normative contract. `present_web_component` and the loader
-reject components that violate the rules marked **MUST**.
+reject every violation they can detect mechanically, including the exactly-one-custom-element
+rule for directory components; contract rules that need semantic analysis (such as
+"do not leak into globals") remain the author's responsibility.
 
 ---
 
@@ -16,7 +18,7 @@ reject components that violate the rules marked **MUST**.
 | --- | --- | --- |
 | Global | `~/.pi/web-components/<name>/` | Reusable across every project (override the root with `PI_WEB_COMPONENTS_HOME`). |
 | Project | `<project>/.pi/web-components/<name>/` | Committed with the repository and shared with the team. Found in the working directory and every ancestor, nearest first. |
-| Ad hoc | any directory or `.html` file | `/tmp/experiments/chart/`, `./scratch.html`. Never discovered by name. |
+| Ad hoc | any directory or `.html` file | `/tmp/experiments/chart/`, `./scratch.html`. Never discovered by name. Standalone `.html` files may be plain markup; directory components must define one element. |
 | Session | active Pi session branch | Registered with `register_session_web_component` and resolved explicitly as `session:<name>`. Reconstructed from successful tool results on resume, fork or tree navigation without executing code. Source is saved in Pi session history. |
 
 Resolution order for a bare name is **project ancestors (nearest first) → global**.
@@ -63,8 +65,9 @@ bounded to 64 KiB, finite numbers and 32 levels of nesting.
 
 ## 3. `component.html`
 
-- **MUST** be one self-contained document or fragment, ≤256 KiB (the bridge
-  consumes a few KiB of that budget).
+- **MUST** be one self-contained document or fragment. The HTML, the injected
+  `window.pi` bridge (model plus `meta.json`) and a caller-supplied data model share a
+  combined 256 KiB limit, so large data or schemas reduce the room left for HTML.
 - **MUST** define exactly one custom element with a lowercase hyphenated name via
   `customElements.define`, and render **all** of its markup and styles into its own
   shadow root (`this.attachShadow({ mode: "open" })`). No light-DOM content, no

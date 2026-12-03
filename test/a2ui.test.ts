@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { a2uiSnapshot, a2uiUpdates, BASIC_CATALOG_ID, SESSION_CATALOG_ID } from "../src/a2ui/snapshot.js";
 import { callGlobalRenderer, compactA2uiState } from "../src/a2ui/state.js";
+import { A2uiEventLimiter } from "../src/a2ui/limiter.js";
 import { SessionComponents } from "../src/session-components.js";
 import type { JsonValue } from "../src/protocol.js";
 
@@ -47,4 +48,15 @@ test("A2UI snapshot rejects wrong versions, lifecycle, catalog and unsupported f
   assert.throws(()=>a2uiSnapshot("x",[create,{version:"1.0",deleteSurface:{surfaceId:"main"}}]),/supported/);
   assert.throws(()=>a2uiSnapshot("x",[create,{version:"1.0",updateComponents:{surfaceId:"other",components:[{id:"root",component:"Text",text:"x"}]}}]),/same surfaceId/);
   assert.throws(()=>a2uiSnapshot("x",[{version:"1.0",createSurface:{}}]),/messages\[0\]/);
+});
+
+test("A2UI event limiting bounds bursts and refills over time",()=>{
+  let now=0;
+  const limiter=new A2uiEventLimiter(3,1000,()=>now);
+  assert.equal([limiter.take(),limiter.take(),limiter.take()].every(Boolean),true);
+  assert.equal(limiter.take(),false);
+  now=500;assert.equal(limiter.take(),false);
+  now=1000;assert.equal(limiter.take(),true);
+  now=1010;assert.equal(limiter.take(),false);
+  now=2000;assert.equal(limiter.take(),true);
 });

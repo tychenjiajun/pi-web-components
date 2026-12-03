@@ -70,7 +70,7 @@ test("A2UI snapshot presents a card and returns a standard action envelope",asyn
   const e=extension();
   const messages=[{version:"1.0",createSurface:{surfaceId:"test",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:"Hello"}]}}];
   const output=await e.tools[3].execute("surface",{title:"Test",messages},undefined,undefined,e.ctx);
-  assert.equal(output.isError,false);assert.equal(output.details.resolved.renderer,"a2ui-v1");assert.equal(e.views.length,1);
+  assert.equal(output.isError,false);assert.equal(output.details.resolved,undefined);assert.equal(output.details.a2ui.surfaceId,"test");assert.equal(e.views.length,1);
   const action={version:"1.0",action:{name:"confirm",surfaceId:"test",sourceComponentId:"button",timestamp:"2026-01-01T00:00:00Z",context:{}}};
   e.views[0].message({message:action});await delay(0);
   assert.equal(e.sent[0].message.customType,"a2ui-response");assert.deepEqual(JSON.parse(e.sent[0].message.content),action);
@@ -127,7 +127,7 @@ test("concurrent A2UI updates are serialized and retained in the snapshot",async
   const b={version:"1.0",updateDataModel:{surfaceId:"ordered",path:"/b",value:2}};
   const [first,second]=await Promise.all([e.tools[4].execute("a",{surfaceId:"ordered",messages:[a]}),e.tools[4].execute("b",{surfaceId:"ordered",messages:[b]})]);
   assert.equal(first.isError,undefined);assert.equal(second.isError,undefined);assert.deepEqual(e.views[0].messages,[[a],[b]]);
-  assert.deepEqual(second.details.snapshot[0].createSurface.dataModel,{a:1,b:2});
+  assert.equal(second.details.snapshot,undefined);assert.deepEqual(e.views[0].messages,[[a],[b]]);
   await e.events.get("session_shutdown")();
 });
 test("A2UI outbound messages are validated and state sharing is opt-in",async()=>{
@@ -142,6 +142,52 @@ test("A2UI outbound messages are validated and state sharing is opt-in",async()=
   assert.equal(e.sent.length,1,"invalid outgoing envelopes are discarded");
   e.views[0].message({message:{...action,action:{...action.action,surfaceId:"another"}}});await delay(0);
   assert.equal(e.sent.length,1,"a surface cannot emit an action for another surface");
+  await e.events.get("session_shutdown")();
+});
+test("a collapsed A2UI surface cannot submit actions or agent function calls",async()=>{
+  const e=extension();
+  const messages=[{version:"1.0",createSurface:{surfaceId:"hidden",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:"Hidden"}]}}];
+  await e.tools[3].execute("card",{title:"Hidden",messages},undefined,undefined,e.ctx);
+  const card=e.tools[3].renderCall({title:"Hidden",messages},e.theme,e.context("card",{}));
+  card.handleInput("\x11");await delay(0);
+  const action={version:"1.0",action:{name:"confirm",surfaceId:"hidden",sourceComponentId:"button",timestamp:"2026-01-01T00:00:00Z",context:{}}};
+  e.views[0].message({message:action});
+  e.views[0].message({message:{version:"1.0",callAgentFunction:{surfaceId:"hidden",functionCallId:"f1"}}});
+  await delay(0);
+  assert.equal(e.sent.length,0,"a collapsed surface cannot start an agent turn");
+  e.views[0].message({message:{version:"1.0",rendererFunctionResponse:{functionCallId:"f1",value:{ok:true}}}});
+  await delay(0);
+  assert.equal(e.sent.length,1,"renderer function responses still reach the host");
+  await e.events.get("session_shutdown")();
+});
+test("A2UI outbound events are rate limited per surface",async()=>{
+  const e=extension();
+  const messages=[{version:"1.0",createSurface:{surfaceId:"spam",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:"Spam"}]}}];
+  await e.tools[3].execute("card",{title:"Spam",messages},undefined,undefined,e.ctx);
+  for(let index=0;index<12;index++){
+    e.views[0].message({message:{version:"1.0",action:{name:"submit-"+index,surfaceId:"spam",sourceComponentId:"button",timestamp:"2026-01-01T00:00:00Z",context:{}}}});
+  }
+  await delay(0);
+  assert.equal(e.sent.length,5,"the burst allowance is enforced");
+  assert.ok(e.notifications.some(note=>note.type==="warning"&&/too many events/.test(note.message)),"the user is warned once");
+  await e.events.get("session_shutdown")();
+});
+test("list_a2ui_catalogs bounds session schemas",async()=>{
+  const e=extension();
+  const schema=(label:string)=>({type:"object",description:label+"x".repeat(40*1024),properties:{value:{type:"string"}}});
+  for(const name of ["big-widget","big-widget-two"]){
+    const html=`<${name}></${name}><script>customElements.define("${name}", class extends HTMLElement {})</script>`;
+    const registered=await e.tools[2].execute("register",{name,html,dataSchema:schema(name)},undefined,undefined,e.ctx);
+    assert.equal(registered.isError,undefined);
+  }
+  const summary=text(await e.tools[5].execute("catalogs",{}));
+  assert.deepEqual(summary.session.components[0].fields,["value"]);
+  assert.equal(summary.session.components[0].dataSchema,undefined);
+  const full=text(await e.tools[5].execute("catalogs",{includeSchemas:true}));
+  assert.ok(full.session.components[0].dataSchema);
+  assert.equal(full.session.components[0].schemaOmitted,undefined);
+  assert.equal(full.session.components[1].schemaOmitted,true);
+  assert.equal(full.session.schemasOmitted,1);
   await e.events.get("session_shutdown")();
 });
 test("opt-in A2UI data model metadata is persisted for restoration",async()=>{
@@ -167,10 +213,12 @@ test("A2UI surface state restores from branch history without launching a browse
   const e=extension();
   const messages=[{version:"1.0",createSurface:{surfaceId:"resume",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:{"@path":"/heading"}}],dataModel:{heading:"initial"}}}];
   const created=await e.tools[3].execute("surface",{title:"Resume",messages},undefined,undefined,e.ctx);
-  const updated=await e.tools[4].execute("update",{surfaceId:"resume",messages:[{version:"1.0",updateDataModel:{surfaceId:"resume",path:"/heading",value:"updated"}}]});
+  const updateMessage={version:"1.0",updateDataModel:{surfaceId:"resume",path:"/heading",value:"updated"}};
+  const updated=await e.tools[4].execute("update",{surfaceId:"resume",messages:[updateMessage]});
   assert.equal(updated.isError,undefined);
   const branch=[{type:"message",message:{role:"toolResult",toolName:"present_a2ui",details:created.details}},
-    {type:"message",message:{role:"toolResult",toolName:"update_a2ui",details:updated.details}}];
+    {type:"message",message:{role:"assistant",content:[{type:"toolCall",id:"update-call",name:"update_a2ui",arguments:{surfaceId:"resume",messages:[updateMessage]}}]}},
+    {type:"message",message:{role:"toolResult",toolCallId:"update-call",toolName:"update_a2ui",details:updated.details}}];
   const fresh=extension(), ctx={...fresh.ctx,sessionManager:{getBranch:()=>branch}};
   await fresh.events.get("session_start")({},ctx);assert.equal(fresh.views.length,0);
   const card=fresh.tools[3].renderCall({title:"Resume",messages},fresh.theme,fresh.context("surface",{title:"Resume",messages}));
@@ -335,7 +383,7 @@ test("a predefined component renders by name with its data model",async()=>{
   const root=await mkdtemp(join(tmpdir(),"pi-wc-ext-"));
   const dir=join(root,".pi","web-components","rating-form");
   await mkdir(dir,{recursive:true});
-  await writeFile(join(dir,"component.html"),"<rating-form></rating-form>");
+  await writeFile(join(dir,"component.html"),'<rating-form></rating-form><script>customElements.define("rating-form", class extends HTMLElement {})</script>');
   await writeFile(join(dir,"meta.json"),JSON.stringify({
     description:"Collect a 1–5 rating.",
     defaultData:{score:3},dataSchema:{properties:{score:{type:"integer"}},required:["score"]},
@@ -366,7 +414,7 @@ test("restored component cards reopen from the resolved presentation",async()=>{
   const e=extension();
   const root=await mkdtemp(join(tmpdir(),"pi-wc-ext-"));
   await mkdir(join(root,".pi","web-components","note"),{recursive:true});
-  await writeFile(join(root,".pi","web-components","note","component.html"),"<note-card></note-card>");
+  await writeFile(join(root,".pi","web-components","note","component.html"),'<note-card></note-card><script>customElements.define("note-card", class extends HTMLElement {})</script>');
   await writeFile(join(root,".pi","web-components","note","meta.json"),JSON.stringify({description:"Show a note."}));
   const ctx=e.ctxAt(root);
   const componentArgs={component:"note",data:{text:"hello"}};
@@ -397,7 +445,7 @@ test("list_web_components reports project and global registries",async()=>{
   try{
     for(const [base,name,description] of [[join(root,".pi","web-components"),"project-panel","A project panel."],[process.env.PI_WEB_COMPONENTS_HOME,"global-chart","A global chart."]] as const){
       await mkdir(join(base,name),{recursive:true});
-      await writeFile(join(base,name,"component.html"),"<x-demo></x-demo>");
+      await writeFile(join(base,name,"component.html"),'<x-demo></x-demo><script>customElements.define("x-demo", class extends HTMLElement {})</script>');
       await writeFile(join(base,name,"meta.json"),JSON.stringify({description}));
     }
     const output=await e.listTool.execute("l",{},undefined,undefined,e.ctxAt(root));

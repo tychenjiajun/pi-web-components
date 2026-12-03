@@ -194,6 +194,7 @@ export class CardManager {
   /** True when a presentation is waiting for the agent to settle. */
   get pending(): boolean { return !!this.queued; }
   requestRender(): void { this.tui?.requestRender(); }
+  notify(message: string, type: "info" | "warning" | "error" = "info"): void { this.context?.ui.notify(message, type); }
   private focused(): Component | null | undefined { return this.tui?.getFocusedComponent?.(); }
   focus(card: InlineCard): void {
     if (!this.tui || !card.open) return;
@@ -387,7 +388,13 @@ export class CardManager {
     if (event.status === "submitted" && card.presentation?.renderer === "a2ui-v1") return;
     if (event.status === "message") {
       const payload = event.value && typeof event.value === "object" && !Array.isArray(event.value) ? event.value.message : undefined;
-      if (!card.open && payload && typeof payload === "object" && !Array.isArray(payload) && "action" in payload) return;
+      // A collapsed surface may keep running, but it cannot speak for the user.
+      // Allow only renderer function responses, which answer a host-initiated
+      // RPC; actions, agent function calls and error envelopes would start a turn.
+      if (!card.open) {
+        const response = payload && typeof payload === "object" && !Array.isArray(payload) && "rendererFunctionResponse" in payload;
+        if (!response) return;
+      }
       try { this.options.onMessage?.(card, event.value); }
       catch (error) { this.context?.ui.notify(errorMessage(error), "error"); }
       return;

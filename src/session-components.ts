@@ -63,6 +63,12 @@ export class SessionComponents {
       if (errors.length) throw new ComponentError("INVALID_DATA", "defaultData does not match dataSchema: " + errors.join("; ") + ".");
     }
     const meta: ComponentMeta = {name, title: title.trim(), description: (input.description ?? "").trim(), tags: [], uses: [], dataSchema: schema, defaultData};
+    try {
+      composeComponentHtml(html, {component: name, source: "session", title: meta.title, model: meta.defaultData ?? null, meta});
+    } catch (error) {
+      if (error instanceof ComponentError && error.code === "TOO_LARGE") throw new ComponentError("TOO_LARGE", "The session component plus its injected default data exceeds the 256 KiB limit.");
+      throw error;
+    }
     this.components.set(name, {html, meta, bytes});
     this.bytes += bytes;
     return meta;

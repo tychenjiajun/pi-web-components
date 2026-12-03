@@ -7,6 +7,7 @@ import { SessionComponents, type SessionComponentInput } from "./src/session-com
 import { a2uiSnapshot, a2uiUpdates, sessionWidgetNames, BASIC_CATALOG_ID, SESSION_CATALOG_ID } from "./src/a2ui/snapshot.js";
 import { sessionCatalogDefinition } from "./src/a2ui/catalog.js";
 import { callGlobalRenderer, compactA2uiState } from "./src/a2ui/state.js";
+import { A2uiEventLimiter } from "./src/a2ui/limiter.js";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { RendererToAgentMessageSchema } from "@a2ui/web_core/v1_0";
 import {
@@ -46,7 +47,7 @@ const sessionComponentParameters = Type.Object({
 type ComponentOrigin = ComponentSource | "session";
 type ToolDetails = InteractionResult & { title: string; cardId: string; component?: { name: string; source: ComponentOrigin; dir: string }; resolved?: Presentation; a2ui?:{surfaceId:string;snapshot:JsonValue[]} };
 type SubmissionDetails = { cardId: string; title: string; value: JsonValue };
-type A2uiSurfaceState = {cardId:string; title:string; initial:JsonValue[]; widgets:Set<string>; tail:Promise<void>};
+type A2uiSurfaceState = {cardId:string; title:string; initial:JsonValue[]; widgets:Set<string>; tail:Promise<void>; limiter:A2uiEventLimiter; limited:boolean};
 const EMPTY: Component = { render: () => [], invalidate() {} };
 
 interface Prepared {
@@ -147,6 +148,16 @@ export default function webComponents(pi: ExtensionAPI, options: Pick<CardManage
           } catch { /* Oversized state is not persisted; the live surface is unaffected. */ }
         }
       }
+      // Generated code shares the surface. Bound agent-waking events so a timer
+      // loop cannot start an unbounded number of turns; local state snapshot
+      // handling above still runs, only the follow-up notification is dropped.
+      if (!item[1].limiter.take()) {
+        if (!item[1].limited) {
+          item[1].limited = true;
+          cards.notify("A2UI surface " + terminalText(item[0]).slice(0,80) + " is emitting too many events; extra follow-ups are being dropped.", "warning");
+        }
+        return;
+      }
       pi.sendMessage({
         customType:"a2ui-response",
         content:JSON.stringify(metadata === undefined ? message : {message,metadata}),
@@ -169,36 +180,70 @@ export default function webComponents(pi: ExtensionAPI, options: Pick<CardManage
 
   const restoreA2uiSurfaces = (ctx: ExtensionContext) => {
     a2uiSurfaces.clear(); deletedA2uiCards.clear();
-    const applySnapshot=(surfaceId:string,cardId:string,title:string,snapshot:unknown) => {
+    const branch = ctx.sessionManager?.getBranch?.() ?? [];
+    // Tool arguments are the replay log for agent-supplied updates. Replaying
+    // them keeps intermediate snapshots out of every update tool result.
+    const toolArguments = new Map<string, Record<string, unknown>>();
+    for (const entry of branch) {
+      if (entry.type !== "message" || entry.message.role !== "assistant" || !Array.isArray(entry.message.content)) continue;
+      for (const part of entry.message.content) {
+        if (!part || typeof part !== "object" || part.type !== "toolCall" || typeof part.id !== "string" || !part.arguments || typeof part.arguments !== "object" || Array.isArray(part.arguments)) continue;
+        toolArguments.set(part.id, part.arguments as Record<string, unknown>);
+      }
+    }
+    const applySnapshot=(surfaceId:string,cardId:string,title:string,snapshot:unknown,updates:JsonValue[]=[]) => {
       try {
         const normalized=normalizeJson(snapshot,"A2UI history");
         if (!Array.isArray(normalized)) return;
-        const compact=compactA2uiState(normalized);
+        let compact: JsonValue[];
+        try { compact=compactA2uiState(updates.length ? [...normalized, ...updates] : normalized); }
+        catch { compact=compactA2uiState(normalized); }
         const first=compact[0];
         if (!first || typeof first!=="object" || Array.isArray(first) || !first.createSurface || typeof first.createSurface!=="object" || Array.isArray(first.createSurface) || first.createSurface.surfaceId!==surfaceId) return;
         const presentation=a2uiSnapshot(title,compact,sessionComponents);
         if (!a2uiSurfaces.has(surfaceId) && a2uiSurfaces.size>=4) return;
-        a2uiSurfaces.set(surfaceId,{cardId,title,initial:compact,widgets:new Set(sessionWidgetNames(compact)),tail:Promise.resolve()});
+        a2uiSurfaces.set(surfaceId,{cardId,title,initial:compact,widgets:new Set(sessionWidgetNames(compact)),tail:Promise.resolve(),limiter:new A2uiEventLimiter(),limited:false});
         cards.card(cardId,presentation);
       } catch { /* Invalid or incompatible history never executes component code. */ }
     };
-    // Every persisted update carries a compact snapshot. Select the newest one
-    // for each surviving surface before running SDK validation, rather than
-    // rebuilding the same surface once for every turn in a long session.
-    const candidates=new Map<string,{cardId:string;title:string;snapshot:unknown}>();
-    for (const entry of ctx.sessionManager?.getBranch?.() ?? []) {
+    // Snapshots attached to actions or turn context replace the replay base,
+    // mirroring how live state rebases when opt-in user state arrives.
+    const candidates=new Map<string,{cardId:string;title:string;snapshot:unknown;updates:JsonValue[]}>();
+    for (const entry of branch) {
       if (entry.type === "message" && entry.message.role === "toolResult") {
         const details=entry.message.details as {status?:string;title?:string;cardId?:string;a2ui?:{surfaceId?:string;snapshot?:unknown};surfaceId?:string;snapshot?:unknown;deleted?:boolean} | undefined;
-        if (entry.message.toolName === "present_a2ui" && details?.status === "displayed" && details.a2ui?.surfaceId && details.cardId && details.title) candidates.set(details.a2ui.surfaceId,{cardId:details.cardId,title:details.title,snapshot:details.a2ui.snapshot});
+        if (entry.message.toolName === "present_a2ui" && details?.status === "displayed" && details.a2ui?.surfaceId && details.cardId && details.title) {
+          candidates.set(details.a2ui.surfaceId,{cardId:details.cardId,title:details.title,snapshot:details.a2ui.snapshot,updates:[]});
+        }
         if (entry.message.toolName === "update_a2ui" && details?.status === "applied" && details.surfaceId) {
           const state=candidates.get(details.surfaceId);
           if (state && details.deleted) { deletedA2uiCards.add(state.cardId); candidates.delete(details.surfaceId); }
-          else if (state && details.snapshot) state.snapshot=details.snapshot;
+          else if (state) {
+            const args=toolArguments.get(entry.message.toolCallId);
+            const messages=Array.isArray(args?.messages) ? args.messages : [];
+            if (!messages.length && details.snapshot) {
+              // Backward compatibility: older sessions stored a full snapshot
+              // in the update result instead of replayable tool arguments.
+              state.snapshot=details.snapshot; state.updates=[];
+            } else {
+              for (const message of messages) {
+                if (!message || typeof message !== "object" || Array.isArray(message)) continue;
+                const key="updateComponents" in message ? "updateComponents" : "updateDataModel" in message ? "updateDataModel" : undefined;
+                if (!key) continue;
+                const body=(message as Record<string,unknown>)[key];
+                if (body && typeof body === "object" && !Array.isArray(body)) {
+                  const surface=(body as Record<string,unknown>).surfaceId;
+                  if (surface !== undefined && surface !== details.surfaceId) continue;
+                }
+                state.updates.push(message as JsonValue);
+              }
+            }
+          }
         }
       } else if (entry.type === "custom_message" && entry.customType === "a2ui-response") {
         const details=entry.details as {surfaceId?:string;snapshot?:unknown} | undefined;
         const state=details?.surfaceId ? candidates.get(details.surfaceId) : undefined;
-        if (state && details?.snapshot) state.snapshot=details.snapshot;
+        if (state && details?.snapshot) { state.snapshot=details.snapshot; state.updates=[]; }
       } else if (entry.type === "custom" && entry.customType === "a2ui-surface-dismissed") {
         const data=entry.data as {surfaceId?:string} | undefined;
         const state=data?.surfaceId ? candidates.get(data.surfaceId) : undefined;
@@ -207,11 +252,11 @@ export default function webComponents(pi: ExtensionAPI, options: Pick<CardManage
         const details=entry.details as {snapshots?:{surfaceId:string;snapshot:unknown}[]} | undefined;
         for (const item of Array.isArray(details?.snapshots) ? details.snapshots : []) {
           const state=candidates.get(item.surfaceId);
-          if (state) state.snapshot=item.snapshot;
+          if (state) { state.snapshot=item.snapshot; state.updates=[]; }
         }
       }
     }
-    for (const [surfaceId,state] of candidates) applySnapshot(surfaceId,state.cardId,state.title,state.snapshot);
+    for (const [surfaceId,state] of candidates) applySnapshot(surfaceId,state.cardId,state.title,state.snapshot,state.updates);
   };
 
   pi.registerTool<typeof parameters, ToolDetails>({
@@ -381,14 +426,14 @@ export default function webComponents(pi: ExtensionAPI, options: Pick<CardManage
         return {content:[{type:"text",text:JSON.stringify({status:"error",code:"TOO_LARGE",message})}],details:{title:presentation.title,cardId:id,status:"error",code:"TOO_LARGE",message},isError:true};
       }
       // Reserve before awaiting so concurrent tool calls cannot create duplicate IDs.
-      const state:A2uiSurfaceState={cardId:id,title:presentation.title,initial,widgets:new Set(sessionWidgetNames(initial)),tail:Promise.resolve()};
+      const state:A2uiSurfaceState={cardId:id,title:presentation.title,initial,widgets:new Set(sessionWidgetNames(initial)),tail:Promise.resolve(),limiter:new A2uiEventLimiter(),limited:false};
       a2uiSurfaces.set(surfaceId,state);
       let result:InteractionResult;
       try { result = await cards.present(ctx,id,presentation,"tool",{defer:false}); }
       catch (error) { result={status:"error",message:errorMessage(error)}; }
       if (result.status === "error" && a2uiSurfaces.get(surfaceId)===state) a2uiSurfaces.delete(surfaceId);
       if (result.status === "displayed" && a2uiSurfaces.get(surfaceId)!==state) result={status:"error",message:"The session changed while creating the A2UI surface."};
-      return {content:[{type:"text",text:JSON.stringify(result)}], details:{title:presentation.title,cardId:id,...result,resolved:presentation,a2ui:{surfaceId,snapshot:initial}}, isError:result.status === "error"};
+      return {content:[{type:"text",text:JSON.stringify(result)}], details:{title:presentation.title,cardId:id,...result,a2ui:{surfaceId,snapshot:initial}}, isError:result.status === "error"};
     },
     renderShell: "self",
     renderCall(args, theme, context) {
@@ -410,13 +455,12 @@ export default function webComponents(pi: ExtensionAPI, options: Pick<CardManage
     renderResult(result, _options, theme, context) {
       const card=cards.card(context.toolCallId); card.theme=theme;
       if (result.details?.status === "error") card.presentation=undefined;
-      if (!deletedA2uiCards.has(context.toolCallId) && !card.presentation && result.details?.status !== "error" && result.details?.resolved) card.configure(result.details.resolved,true);
       if (!deletedA2uiCards.has(context.toolCallId) && result.details) card.hydrate(result.details);
       return EMPTY;
     },
   });
 
-  pi.registerTool<typeof updateA2uiParameters, {status:string;code?:string;surfaceId?:string;snapshot?:JsonValue[];deleted?:boolean}>({
+  pi.registerTool<typeof updateA2uiParameters, {status:string;code?:string;surfaceId?:string;deleted?:boolean}>({
     name:"update_a2ui", label:"Update A2UI Surface", exposure:"model-only",
     description:"Send ordered A2UI v1.0 updateComponents, updateDataModel, deleteSurface, callRendererFunction or agentFunctionResponse messages to an existing surface. Messages are validated and acknowledged by the renderer. Restored surfaces must be reopened before RPC. Newly registered session components referenced in an update are installed through the Pi-specific session bridge.",
     parameters:updateA2uiParameters,
@@ -454,7 +498,7 @@ export default function webComponents(pi: ExtensionAPI, options: Pick<CardManage
           if (a2uiSurfaces.get(args.surfaceId)!==state) throw new ComponentError("UNKNOWN_SURFACE", "The surface was dismissed while the update was running.");
           if (deleting) { deletedA2uiCards.add(state.cardId); cards.deleteA2ui(state.cardId); a2uiSurfaces.delete(args.surfaceId); }
           else { state.initial=initial; card.configure(presentation!); card.changed(); }
-          return {status:"applied",surfaceId:args.surfaceId,...(deleting ? {deleted:true} : {snapshot:initial})};
+          return {status:"applied",surfaceId:args.surfaceId,...(deleting ? {deleted:true} : {})};
         });
         state.tail=work.then(()=>{},()=>{});
         const details=await work;
@@ -471,10 +515,21 @@ export default function webComponents(pi: ExtensionAPI, options: Pick<CardManage
     description:"Discover A2UI renderer capabilities, Basic Catalog component/function names, and session-generated Web Components. Set includeSchemas:true for full JSON Schema catalog definitions.",
     parameters:catalogParameters,
     async execute(_id,args) {
-      const components=sessionComponents.list().map(meta=>({name:meta.name,title:meta.title,description:meta.description,dataSchema:meta.dataSchema}));
+      const MAX_SESSION_SCHEMA_BYTES=64*1024;
+      let schemaBytes=0, schemasOmitted=0;
+      const components=sessionComponents.list().map(meta=>{
+        const schema=meta.dataSchema;
+        const properties=schema && typeof schema === "object" && !Array.isArray(schema) && schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties) ? Object.keys(schema.properties) : [];
+        const base={name:meta.name,title:meta.title,description:meta.description,...(properties.length ? {fields:properties} : {})};
+        if (!args.includeSchemas || !schema) return base;
+        const size=Buffer.byteLength(JSON.stringify(schema),"utf8");
+        if (schemaBytes+size>MAX_SESSION_SCHEMA_BYTES) { schemasOmitted++; return {...base,schemaOmitted:true}; }
+        schemaBytes+=size;
+        return {...base,dataSchema:schema};
+      });
       const catalog=sessionCatalogDefinition();
       const capabilities={"1.0":{supportedCatalogIds:[BASIC_CATALOG_ID,SESSION_CATALOG_ID],inlineCatalogs:[catalog]}};
-      const data={a2uiRendererCapabilities:capabilities,basic:{catalogId:BASIC_CATALOG_ID,components:[...basicCatalog.components.keys()],functions:[...basicCatalog.functions.keys()],...(args.includeSchemas ? {schema:basicCatalog.toJson()} : {})},session:{catalogId:SESSION_CATALOG_ID,components,widget:"SessionWidget"},limits:{maxSurfaces:4,visibleSurfaces:1}};
+      const data={a2uiRendererCapabilities:capabilities,basic:{catalogId:BASIC_CATALOG_ID,components:[...basicCatalog.components.keys()],functions:[...basicCatalog.functions.keys()],...(args.includeSchemas ? {schema:basicCatalog.toJson()} : {})},session:{catalogId:SESSION_CATALOG_ID,components,widget:"SessionWidget",...(schemasOmitted ? {schemasOmitted} : {}),...(args.includeSchemas ? {schemaBytes} : {})},limits:{maxSurfaces:4,visibleSurfaces:1}};
       return {content:[{type:"text",text:JSON.stringify(data)}],details:{catalogs:2,components:components.length}};
     },
   });
@@ -580,11 +635,17 @@ export default function webComponents(pi: ExtensionAPI, options: Pick<CardManage
       try {
         const result=await cards.queryA2ui(state.cardId);
         const data=result && typeof result === "object" && !Array.isArray(result) ? result as {version?:unknown;surfaces?:Record<string,unknown>} : undefined;
-        const value=data?.version === "1.0" && data.surfaces && Object.hasOwn(data.surfaces,surfaceId) ? normalizeJson(data.surfaces[surfaceId],"A2UI data model") : create.dataModel ?? {};
+        // No mounted renderer means no authoritative local state. Skipping the
+        // snapshot is safer than persisting the original createSurface dataModel.
+        if (!(data?.version === "1.0" && data.surfaces && Object.hasOwn(data.surfaces,surfaceId))) continue;
+        const value=normalizeJson(data.surfaces[surfaceId],"A2UI data model");
         surfaces[surfaceId]=value;
         const snapshot=compactA2uiState([...state.initial,{version:"1.0",updateDataModel:{surfaceId,value}}]);
         const presentation=a2uiSnapshot(state.title,snapshot,sessionComponents);
-        state.initial=snapshot; cards.card(state.cardId).configure(presentation); snapshots.push({surfaceId,snapshot});
+        state.initial=snapshot; cards.card(state.cardId).configure(presentation);
+        // Only opted-in local state needs a turn-boundary snapshot; agent
+        // updates are replayed from their persisted tool arguments instead.
+        snapshots.push({surfaceId,snapshot});
       } catch { /* A closed/unavailable or oversized surface is not shared. */ }
     }
     const metadata={a2uiRendererCapabilities:{"1.0":{supportedCatalogIds:[BASIC_CATALOG_ID,SESSION_CATALOG_ID],inlineCatalogs:[sessionCatalogDefinition()]}},

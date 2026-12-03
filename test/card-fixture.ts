@@ -24,6 +24,7 @@ export function fixture(){
   let focus:Component|null=editor;
   const views:FakeView[]=[];
   const widgets=new Map<string,unknown>();
+  const notifications:{message:string;type?:string}[]=[];
   let customCalls=0;
   const theme={fg:(_key:string,text:string)=>text,bold:(text:string)=>text} as unknown as Theme;
   const tui={mode:"fullscreen",terminal:{rows:60,columns:160,write:()=>{}},requestRender:()=>{},
@@ -32,9 +33,9 @@ export function fixture(){
   } as unknown as TUI;
   const ctx={mode:"tui",cwd:process.cwd(),isIdle:()=>true,ui:{
     setWidget:(key:string,content:unknown)=>{if(typeof content==="function")widgets.set(key,content(tui,theme));else if(content===undefined)widgets.delete(key)},
-    custom:()=>{customCalls++;throw new Error("Inline cards must never use custom/overlay UI")},setStatus:()=>{},notify:()=>{},
+    custom:()=>{customCalls++;throw new Error("Inline cards must never use custom/overlay UI")},setStatus:()=>{},notify:(message:string,type?:"info"|"warning"|"error")=>{notifications.push({message,type})},
   }} as unknown as ExtensionContext;
   const createView=(_tui:TUI,_presentation:unknown,done:(event:ComponentEvent)=>void)=>{const view=new FakeView(done);views.push(view);return view};
   const mouse=(x:number,y:number,type="press")=>({type,button:"left",x,y,screenX:x,screenY:y,width:96,height:3,shift:false,alt:false,ctrl:false}) as TuiMouseEvent;
-  return {ctx,tui,theme,editor,views,widgets,createView,mouse,get focus(){return focus},get customCalls(){return customCalls}};
+  return {ctx,tui,theme,editor,views,widgets,notifications,createView,mouse,get focus(){return focus},get customCalls(){return customCalls}};
 }
