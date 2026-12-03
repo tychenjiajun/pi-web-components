@@ -25,11 +25,13 @@
       `;
       root.querySelector("h1").textContent = String(model.label ?? "Example");
       root.querySelector("button").addEventListener("click", () => {
-        this.dispatchEvent(new CustomEvent("pi:submit", {
-          detail: { confirmed: true, label: model.label ?? null },
-          bubbles: true,
-          composed: true,
-        }));
+        this.dispatchEvent(
+          new CustomEvent("pi:submit", {
+            detail: { confirmed: true, label: model.label ?? null },
+            bubbles: true,
+            composed: true,
+          }),
+        );
       });
       root.querySelector("button").focus();
     }

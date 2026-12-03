@@ -14,12 +14,12 @@ rule for directory components; contract rules that need semantic analysis (such 
 
 ## 1. Where components live
 
-| Scope | Directory | Purpose |
-| --- | --- | --- |
-| Global | `~/.pi/web-components/<name>/` | Reusable across every project (override the root with `PI_WEB_COMPONENTS_HOME`). |
-| Project | `<project>/.pi/web-components/<name>/` | Committed with the repository and shared with the team. Found in the working directory and every ancestor, nearest first. |
-| Ad hoc | any directory or `.html` file | `/tmp/experiments/chart/`, `./scratch.html`. Never discovered by name. Standalone `.html` files may be plain markup; directory components must define one element. |
-| Session | active Pi session branch | Registered with `register_session_web_component` and resolved explicitly as `session:<name>`. Reconstructed from successful tool results on resume, fork or tree navigation without executing code. Source is saved in Pi session history. |
+| Scope   | Directory                              | Purpose                                                                                                                                                                                                                                    |
+| ------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Global  | `~/.pi/web-components/<name>/`         | Reusable across every project (override the root with `PI_WEB_COMPONENTS_HOME`).                                                                                                                                                           |
+| Project | `<project>/.pi/web-components/<name>/` | Committed with the repository and shared with the team. Found in the working directory and every ancestor, nearest first.                                                                                                                  |
+| Ad hoc  | any directory or `.html` file          | `/tmp/experiments/chart/`, `./scratch.html`. Never discovered by name. Standalone `.html` files may be plain markup; directory components must define one element.                                                                         |
+| Session | active Pi session branch               | Registered with `register_session_web_component` and resolved explicitly as `session:<name>`. Reconstructed from successful tool results on resume, fork or tree navigation without executing code. Source is saved in Pi session history. |
 
 Resolution order for a bare name is **project ancestors (nearest first) → global**.
 A nearer registry shadows a farther one with the same name. Single HTML files may
@@ -47,18 +47,18 @@ the same document); see §5.
 
 Everything except `description` is optional. Unknown keys are ignored.
 
-| Field | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `name` | string | directory name | Must match the directory name and the name pattern. |
-| `title` | string, 1–120 chars | humanized name | Card header. |
-| `description` | string, ≤300 chars | `""` | One sentence: what it shows and when to use it. The model selects components from this line. |
-| `tags` | string[], ≤8 | `[]` | Free-form grouping. |
-| `uses` | string[], ≤16 | `[]` | Extra dependencies the markup does not name — e.g. a tag built from data. Nested custom elements resolve automatically; see §5. |
-| `autoUses` | boolean | `true` | When `false`, only `uses` is bundled and undeclared custom elements are left alone. |
-| `defaultData` | JSON | `null` | Model used when the caller passes no `data`. |
-| `dataSchema` | JSON Schema object | — | Documented to the model; root `type`, `required` and top-level `properties[].type` are checked shallowly before rendering. |
-| `a11y` | string, ≤500 chars | — | Human-readable text alternative for the rendered surface. |
-| `version` | number | — | Authoring convenience; not used for resolution. |
+| Field         | Type                | Default        | Meaning                                                                                                                         |
+| ------------- | ------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | string              | directory name | Must match the directory name and the name pattern.                                                                             |
+| `title`       | string, 1–120 chars | humanized name | Card header.                                                                                                                    |
+| `description` | string, ≤300 chars  | `""`           | One sentence: what it shows and when to use it. The model selects components from this line.                                    |
+| `tags`        | string[], ≤8        | `[]`           | Free-form grouping.                                                                                                             |
+| `uses`        | string[], ≤16       | `[]`           | Extra dependencies the markup does not name — e.g. a tag built from data. Nested custom elements resolve automatically; see §5. |
+| `autoUses`    | boolean             | `true`         | When `false`, only `uses` is bundled and undeclared custom elements are left alone.                                             |
+| `defaultData` | JSON                | `null`         | Model used when the caller passes no `data`.                                                                                    |
+| `dataSchema`  | JSON Schema object  | —              | Documented to the model; root `type`, `required` and top-level `properties[].type` are checked shallowly before rendering.      |
+| `a11y`        | string, ≤500 chars  | —              | Human-readable text alternative for the rendered surface.                                                                       |
+| `version`     | number              | —              | Authoring convenience; not used for resolution.                                                                                 |
 
 `data` passed by the caller **replaces** `defaultData`; there is no merge. Data is
 bounded to 64 KiB, finite numbers and 32 levels of nesting.
@@ -131,11 +131,13 @@ a **new instance** with new data.
 To answer, dispatch a `CustomEvent` named `pi:submit`:
 
 ```js
-this.dispatchEvent(new CustomEvent("pi:submit", {
-  detail: { score: 5, comment: "nice" },   // any JSON value, ≤64 KiB
-  bubbles: true,                            // required inside Shadow DOM
-  composed: true,                           // required inside Shadow DOM
-}));
+this.dispatchEvent(
+  new CustomEvent("pi:submit", {
+    detail: { score: 5, comment: "nice" }, // any JSON value, ≤64 KiB
+    bubbles: true, // required inside Shadow DOM
+    composed: true, // required inside Shadow DOM
+  }),
+);
 ```
 
 A `pi:submit` closes the card and reports its value to the agent as a follow-up
@@ -153,13 +155,13 @@ versions may claim them.
 
 Only one card is rendered at a time, so "several widgets" means one component that
 composes the others. **Nesting is enough — nothing is declared:**
+
 ```html
 <review-panel></review-panel>
 <script type="module">
   class ReviewPanel extends HTMLElement {
     connectedCallback() {
-      this.attachShadow({ mode: "open" }).innerHTML =
-        `<bar-chart></bar-chart><rating-form></rating-form>`;
+      this.attachShadow({ mode: "open" }).innerHTML = `<bar-chart></bar-chart><rating-form></rating-form>`;
     }
   }
   customElements.define("review-panel", ReviewPanel);
@@ -187,7 +189,7 @@ Guarantees the loader provides:
 - **Unresolved tags are reported, not fatal** — a tag that is referenced but
   neither defined nor installed appears in `list_web_components` as a warning, so
   typos surface without breaking a component that creates its children at run
-time.
+  time.
 
 Composition rules:
 
@@ -318,17 +320,22 @@ Therefore:
           button.type = "button";
           button.textContent = value + "★";
           button.setAttribute("aria-pressed", String(value === score));
-          button.addEventListener("click", () => { score = value; paint(); });
+          button.addEventListener("click", () => {
+            score = value;
+            paint();
+          });
           stars.append(button);
         }
       };
       paint();
       root.querySelector(".submit").addEventListener("click", () => {
-        this.dispatchEvent(new CustomEvent("pi:submit", {
-          detail: { score },
-          bubbles: true,
-          composed: true,
-        }));
+        this.dispatchEvent(
+          new CustomEvent("pi:submit", {
+            detail: { score },
+            bubbles: true,
+            composed: true,
+          }),
+        );
       });
     }
   }

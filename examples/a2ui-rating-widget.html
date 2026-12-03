@@ -24,7 +24,7 @@
           <button type="button" data-action="plus" aria-label="Increase rating">+</button>
           <button type="button" data-action="submit">Share rating</button>
         </div>`;
-      this.shadowRoot.addEventListener("click", event => {
+      this.shadowRoot.addEventListener("click", (event) => {
         const action = event.target?.dataset?.action;
         if (!action) return;
         if (action === "submit") {

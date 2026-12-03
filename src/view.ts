@@ -1,6 +1,13 @@
 import {
-  allocateImageId, deleteKittyImage, getCapabilities, getCellDimensions,
-  truncateToWidth, type Component, type TUI, type TuiMouseEvent, type TuiMouseEventResult,
+  allocateImageId,
+  deleteKittyImage,
+  getCapabilities,
+  getCellDimensions,
+  truncateToWidth,
+  type Component,
+  type TUI,
+  type TuiMouseEvent,
+  type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { PixelBrowser, browserViewport, pixelExecutable, type Viewport } from "./pixel/runtime.js";
 import { a2uiRendererBundle } from "./a2ui/bundle.js";
@@ -8,10 +15,15 @@ import { placeholderRows, type PixelFrame } from "./pixel/graphics.js";
 import { translateInput } from "./input.js";
 import { errorMessage, type ComponentEvent, type Presentation } from "./protocol.js";
 
-export interface ViewOptions { maxColumns?: number; maxRows?: number; heightRatio?: number; }
+export interface ViewOptions {
+  maxColumns?: number;
+  maxRows?: number;
+  heightRatio?: number;
+}
 
 export const PIXEL_SETUP_HINT = "Pixel Electron is not installed. Run 'pnpm setup:pixel' in pi-web-components.";
-export const PIXEL_GRAPHICS_HINT = "Pixel requires a terminal with Kitty graphics and Unicode placeholders (Kitty, Ghostty, WezTerm or similar).";
+export const PIXEL_GRAPHICS_HINT =
+  "Pixel requires a terminal with Kitty graphics and Unicode placeholders (Kitty, Ghostty, WezTerm or similar).";
 
 /**
  * The inline browser surface. There is exactly one backend: Pixel's patched
@@ -24,14 +36,18 @@ export class ComponentView implements Component {
   private resizeScheduled = false;
   private imageId = allocateImageId();
   private _focused = true;
-  get focused(): boolean { return this._focused; }
+  get focused(): boolean {
+    return this._focused;
+  }
   set focused(value: boolean) {
     // Pi owns keyboard routing. Keep the offscreen browsing context focused:
     // native blur/unhide can discard a shadow-root control's active element.
     // A collapsed card accepts no input and produces no terminal updates.
     this._focused = value;
   }
-  get closed(): boolean { return this.disposed; }
+  get closed(): boolean {
+    return this.disposed;
+  }
   private finished = false;
   private disposed = false;
   private paused = false;
@@ -57,8 +73,11 @@ export class ComponentView implements Component {
     private readonly done: (event: ComponentEvent) => void,
     private readonly options: ViewOptions = {},
   ) {
-    this.readyPromise = new Promise<void>((resolve,reject)=>{this.resolveReady=resolve;this.rejectReady=reject});
-    void this.readyPromise.catch(()=>{});
+    this.readyPromise = new Promise<void>((resolve, reject) => {
+      this.resolveReady = resolve;
+      this.rejectReady = reject;
+    });
+    void this.readyPromise.catch(() => {});
     if (getCapabilities().images !== "kitty") throw new Error(PIXEL_GRAPHICS_HINT);
     if (!pixelExecutable()) throw new Error(PIXEL_SETUP_HINT);
     this.browser = new PixelBrowser({
@@ -74,7 +93,9 @@ export class ComponentView implements Component {
     });
     // Pi installs the component after the factory resolves; start the guest on
     // the next loop so `done()` is never called from the factory itself.
-    setImmediate(() => { void this.start(); });
+    setImmediate(() => {
+      void this.start();
+    });
   }
 
   private async start(): Promise<void> {
@@ -89,7 +110,10 @@ export class ComponentView implements Component {
       this.resolveReady();
       this.cachedKey = "";
       this.tui.requestRender();
-    } catch (error) { this.rejectReady(new Error(errorMessage(error))); this.fail(error); }
+    } catch (error) {
+      this.rejectReady(new Error(errorMessage(error)));
+      this.fail(error);
+    }
   }
 
   suspend(): void {
@@ -97,7 +121,11 @@ export class ComponentView implements Component {
     this.paused = true;
     // Let keys already queued reach the guest before it stops accepting input;
     // otherwise Enter followed immediately by Ctrl+Q loses the Enter.
-    void this.inputQueue.then(() => { if (!this.disposed) this.browser.focus(false); }).catch(() => {});
+    void this.inputQueue
+      .then(() => {
+        if (!this.disposed) this.browser.focus(false);
+      })
+      .catch(() => {});
   }
 
   resume(): void {
@@ -105,7 +133,10 @@ export class ComponentView implements Component {
     this.paused = false;
     this.cachedKey = "";
     this.browser.focus(true);
-    if (!this.started) { void this.start(); return; }
+    if (!this.started) {
+      void this.start();
+      return;
+    }
     this.tui.requestRender();
   }
 
@@ -115,7 +146,10 @@ export class ComponentView implements Component {
 
   private finish(event: ComponentEvent): void {
     if (this.finished || this.disposed) return;
-    if (event.status === "message") { this.done(event); return; }
+    if (event.status === "message") {
+      this.done(event);
+      return;
+    }
     this.finished = true;
     this.done(event);
     this.dispose();
@@ -129,7 +163,7 @@ export class ComponentView implements Component {
     if (this.disposed) throw new Error("A2UI surface has been closed.");
     await this.readyPromise;
     if (this.disposed) throw new Error("A2UI surface has been closed.");
-    await this.browser.sendA2ui(messages,widgets);
+    await this.browser.sendA2ui(messages, widgets);
   }
 
   async queryA2ui(): Promise<unknown> {
@@ -140,14 +174,22 @@ export class ComponentView implements Component {
   private enqueue(operation: () => Promise<void>): void {
     if (!this.ready || this.disposed || this.paused || this.pendingInputs >= 128) return;
     this.pendingInputs++;
-    this.inputQueue = this.inputQueue.then(async () => {
-      if (!this.disposed) await operation();
-    }).catch((error) => this.fail(error)).finally(() => { this.pendingInputs--; });
+    this.inputQueue = this.inputQueue
+      .then(async () => {
+        if (!this.disposed) await operation();
+      })
+      .catch((error) => this.fail(error))
+      .finally(() => {
+        this.pendingInputs--;
+      });
   }
 
   handleInput(data: string): void {
     const input = translateInput(data);
-    if (input.kind === "cancel") { this.cancel(); return; }
+    if (input.kind === "cancel") {
+      this.cancel();
+      return;
+    }
     if (input.kind === "ignore") return;
     this.enqueue(() => this.browser.input(input));
   }
@@ -160,8 +202,8 @@ export class ComponentView implements Component {
     if (!inside && event.type !== "release" && event.type !== "drag") return;
     const width = this.pixelFrame?.width ?? this.viewport.width;
     const height = this.pixelFrame?.height ?? this.viewport.height;
-    const px = Math.max(0, Math.min(width - 1, (x + 0.5) * width / (this.pixelFrame?.cols ?? this.imageColumns)));
-    const py = Math.max(0, Math.min(height - 1, (y + 0.5) * height / (this.pixelFrame?.rows ?? this.imageRows)));
+    const px = Math.max(0, Math.min(width - 1, ((x + 0.5) * width) / (this.pixelFrame?.cols ?? this.imageColumns)));
+    const py = Math.max(0, Math.min(height - 1, ((y + 0.5) * height) / (this.pixelFrame?.rows ?? this.imageRows)));
     this.enqueue(() => this.browser.pointer(event, px, py));
     return { handled: true, focus: event.type === "press", capture: event.type === "press", render: false };
   }
@@ -170,7 +212,13 @@ export class ComponentView implements Component {
     const previousWidth = this.width;
     const previousRows = this.rows;
     this.width = Math.max(1, Math.min(width, this.options.maxColumns ?? Infinity));
-    this.rows = Math.max(1, Math.min(this.options.maxRows ?? Infinity, Math.floor(this.tui.terminal.rows * (this.options.heightRatio ?? 0.85)) - 2));
+    this.rows = Math.max(
+      1,
+      Math.min(
+        this.options.maxRows ?? Infinity,
+        Math.floor(this.tui.terminal.rows * (this.options.heightRatio ?? 0.85)) - 2,
+      ),
+    );
     this.viewport = browserViewport(this.width, this.rows, getCellDimensions());
     if ((previousWidth !== this.width || previousRows !== this.rows) && !this.resizeScheduled) {
       this.resizeScheduled = true;
@@ -197,7 +245,9 @@ export class ComponentView implements Component {
     return lines;
   }
 
-  invalidate(): void { this.cachedKey = ""; }
+  invalidate(): void {
+    this.cachedKey = "";
+  }
 
   dispose(): void {
     if (this.disposed) return;
@@ -209,5 +259,8 @@ export class ComponentView implements Component {
     void this.browser.close();
   }
 
-  async disposeAsync(): Promise<void> { this.dispose(); await this.browser.close(); }
+  async disposeAsync(): Promise<void> {
+    this.dispose();
+    await this.browser.close();
+  }
 }

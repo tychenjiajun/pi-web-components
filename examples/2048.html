@@ -1,92 +1,122 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<title>2048</title>
-<game-2048></game-2048>
-<script type="module">
-class Game2048 extends HTMLElement {
-  constructor() {
-    super();
-    this.attachShadow({ mode: "open" });
-    this.addEventListener("keydown", (event) => {
-      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
-        event.preventDefault();
-        this.move(event.key);
-      } else if (event.key.toLowerCase() === "r" && !event.ctrlKey && !event.metaKey) {
-        event.preventDefault(); this.restart();
+  <meta charset="utf-8" />
+  <title>2048</title>
+  <game-2048></game-2048>
+  <script type="module">
+    class Game2048 extends HTMLElement {
+      constructor() {
+        super();
+        this.attachShadow({ mode: "open" });
+        this.addEventListener("keydown", (event) => {
+          if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+            event.preventDefault();
+            this.move(event.key);
+          } else if (event.key.toLowerCase() === "r" && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault();
+            this.restart();
+          }
+        });
       }
-    });
-  }
-  connectedCallback() {
-    this.tabIndex = 0;
-    this.setAttribute("role", "group");
-    this.setAttribute("aria-label", "2048 game. Arrow keys move tiles. R restarts.");
-    if (!this.board) this.restart();
-    requestAnimationFrame(() => this.focus());
-  }
-  // Each tile merges at most once, matching the original 2048 rules.
-  static slide(line) {
-    const compact = line.filter(Boolean);
-    const output = [];
-    let score = 0;
-    for (let i = 0; i < compact.length; i++) {
-      if (compact[i] === compact[i + 1]) {
-        const merged = compact[i] * 2;
-        output.push(merged); score += merged; i++;
-      } else output.push(compact[i]);
-    }
-    while (output.length < 4) output.push(0);
-    return { line: output, score };
-  }
-  restart() {
-    this.board = Array.from({ length: 4 }, () => [0, 0, 0, 0]);
-    this.score = 0; this.moves = 0;
-    this.spawn(); this.spawn(); this.draw();
-  }
-  spawn() {
-    const empty = [];
-    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) if (!this.board[r][c]) empty.push([r, c]);
-    if (!empty.length) return;
-    const [r, c] = empty[Math.floor(Math.random() * empty.length)];
-    this.board[r][c] = Math.random() < 0.9 ? 2 : 4;
-  }
-  move(direction) {
-    const vertical = direction === "ArrowUp" || direction === "ArrowDown";
-    const reverse = direction === "ArrowRight" || direction === "ArrowDown";
-    const previous = JSON.stringify(this.board);
-    let gained = 0;
-    for (let axis = 0; axis < 4; axis++) {
-      const values = Array.from({ length: 4 }, (_, i) => vertical ? this.board[i][axis] : this.board[axis][i]);
-      if (reverse) values.reverse();
-      const result = Game2048.slide(values);
-      if (reverse) result.line.reverse();
-      for (let i = 0; i < 4; i++) {
-        if (vertical) this.board[i][axis] = result.line[i];
-        else this.board[axis][i] = result.line[i];
+      connectedCallback() {
+        this.tabIndex = 0;
+        this.setAttribute("role", "group");
+        this.setAttribute("aria-label", "2048 game. Arrow keys move tiles. R restarts.");
+        if (!this.board) this.restart();
+        requestAnimationFrame(() => this.focus());
       }
-      gained += result.score;
-    }
-    if (JSON.stringify(this.board) === previous) return;
-    this.score += gained; this.moves++;
-    this.spawn(); this.draw();
-  }
-  canMove() {
-    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
-      const v = this.board[r][c];
-      if (!v || (r < 3 && v === this.board[r + 1][c]) || (c < 3 && v === this.board[r][c + 1])) return true;
-    }
-    return false;
-  }
-  finish() {
-    this.dispatchEvent(new CustomEvent("pi:submit", {
-      detail: { game: "2048", score: this.score, moves: this.moves, maxTile: Math.max(...this.board.flat()), board: this.board },
-      bubbles: true, composed: true,
-    }));
-  }
-  draw() {
-    const max = Math.max(...this.board.flat());
-    const colors = { 2:"#e8dfcb",4:"#e9c992",8:"#efa35c",16:"#ef8256",32:"#e65d52",64:"#d74245",128:"#e2bc47",256:"#d6aa36",512:"#b99529",1024:"#9e7a23",2048:"#69c5ad" };
-    this.shadowRoot.innerHTML = `
+      // Each tile merges at most once, matching the original 2048 rules.
+      static slide(line) {
+        const compact = line.filter(Boolean);
+        const output = [];
+        let score = 0;
+        for (let i = 0; i < compact.length; i++) {
+          if (compact[i] === compact[i + 1]) {
+            const merged = compact[i] * 2;
+            output.push(merged);
+            score += merged;
+            i++;
+          } else output.push(compact[i]);
+        }
+        while (output.length < 4) output.push(0);
+        return { line: output, score };
+      }
+      restart() {
+        this.board = Array.from({ length: 4 }, () => [0, 0, 0, 0]);
+        this.score = 0;
+        this.moves = 0;
+        this.spawn();
+        this.spawn();
+        this.draw();
+      }
+      spawn() {
+        const empty = [];
+        for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) if (!this.board[r][c]) empty.push([r, c]);
+        if (!empty.length) return;
+        const [r, c] = empty[Math.floor(Math.random() * empty.length)];
+        this.board[r][c] = Math.random() < 0.9 ? 2 : 4;
+      }
+      move(direction) {
+        const vertical = direction === "ArrowUp" || direction === "ArrowDown";
+        const reverse = direction === "ArrowRight" || direction === "ArrowDown";
+        const previous = JSON.stringify(this.board);
+        let gained = 0;
+        for (let axis = 0; axis < 4; axis++) {
+          const values = Array.from({ length: 4 }, (_, i) => (vertical ? this.board[i][axis] : this.board[axis][i]));
+          if (reverse) values.reverse();
+          const result = Game2048.slide(values);
+          if (reverse) result.line.reverse();
+          for (let i = 0; i < 4; i++) {
+            if (vertical) this.board[i][axis] = result.line[i];
+            else this.board[axis][i] = result.line[i];
+          }
+          gained += result.score;
+        }
+        if (JSON.stringify(this.board) === previous) return;
+        this.score += gained;
+        this.moves++;
+        this.spawn();
+        this.draw();
+      }
+      canMove() {
+        for (let r = 0; r < 4; r++)
+          for (let c = 0; c < 4; c++) {
+            const v = this.board[r][c];
+            if (!v || (r < 3 && v === this.board[r + 1][c]) || (c < 3 && v === this.board[r][c + 1])) return true;
+          }
+        return false;
+      }
+      finish() {
+        this.dispatchEvent(
+          new CustomEvent("pi:submit", {
+            detail: {
+              game: "2048",
+              score: this.score,
+              moves: this.moves,
+              maxTile: Math.max(...this.board.flat()),
+              board: this.board,
+            },
+            bubbles: true,
+            composed: true,
+          }),
+        );
+      }
+      draw() {
+        const max = Math.max(...this.board.flat());
+        const colors = {
+          2: "#e8dfcb",
+          4: "#e9c992",
+          8: "#efa35c",
+          16: "#ef8256",
+          32: "#e65d52",
+          64: "#d74245",
+          128: "#e2bc47",
+          256: "#d6aa36",
+          512: "#b99529",
+          1024: "#9e7a23",
+          2048: "#69c5ad",
+        };
+        this.shadowRoot.innerHTML = `
       <style>
         :host{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px;background:#151821;color:#eef2ff;font:18px system-ui,sans-serif;outline:none}
         *{box-sizing:border-box} main{width:min(100%,480px)} header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
@@ -101,14 +131,29 @@ class Game2048 extends HTMLElement {
       <main>
         <header><h1>2048</h1><div class="score">SCORE<br>${this.score}</div></header>
         <p class="hint">← ↑ → ↓ move · R restart<br>Tab + Enter to finish and share.</p>
-        <div class="board" role="grid" aria-label="Game board">${this.board.flat().map((tile) => '<div class="tile" role="gridcell" style="background:' + (colors[tile] || (tile ? '#69c5ad' : '#232a39')) + ';color:' + (tile >= 8 ? '#fff' : '#30261f') + '">' + (tile || '') + '</div>').join('')}</div>
+        <div class="board" role="grid" aria-label="Game board">${this.board
+          .flat()
+          .map(
+            (tile) =>
+              '<div class="tile" role="gridcell" style="background:' +
+              (colors[tile] || (tile ? "#69c5ad" : "#232a39")) +
+              ";color:" +
+              (tile >= 8 ? "#fff" : "#30261f") +
+              '">' +
+              (tile || "") +
+              "</div>",
+          )
+          .join("")}</div>
         <p class="status" aria-live="polite">${!this.canMove() ? "Game over — R to restart" : max >= 2048 ? "2048 reached! Keep playing or finish." : "Merge equal tiles. Reach 2048."}</p>
         <footer><button type="button" class="finish">Finish &amp; share</button><button type="button" class="restart">Restart</button></footer>
       </main>`;
-    this.shadowRoot.querySelector(".finish").addEventListener("click", () => this.finish());
-    this.shadowRoot.querySelector(".restart").addEventListener("click", () => { this.restart(); this.focus(); });
-  }
-}
-customElements.define("game-2048", Game2048);
-</script>
+        this.shadowRoot.querySelector(".finish").addEventListener("click", () => this.finish());
+        this.shadowRoot.querySelector(".restart").addEventListener("click", () => {
+          this.restart();
+          this.focus();
+        });
+      }
+    }
+    customElements.define("game-2048", Game2048);
+  </script>
 </html>

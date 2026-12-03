@@ -1,10 +1,28 @@
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth, type Component, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import {
+  truncateToWidth,
+  visibleWidth,
+  type Component,
+  type TUI,
+  type TuiMouseEvent,
+  type TuiMouseEventResult,
+} from "@earendil-works/pi-tui";
 import { ComponentView } from "./view.js";
-import { errorMessage, terminalText, validatePresentation, type ComponentEvent, type InteractionResult, type JsonValue, type Presentation } from "./protocol.js";
+import {
+  errorMessage,
+  terminalText,
+  validatePresentation,
+  type ComponentEvent,
+  type InteractionResult,
+  type JsonValue,
+  type Presentation,
+} from "./protocol.js";
 
 export type CardOrigin = "tool" | "manual";
-export interface CardData extends Presentation { cardId: string; origin: CardOrigin; }
+export interface CardData extends Presentation {
+  cardId: string;
+  origin: CardOrigin;
+}
 export interface InlineView extends Component {
   readonly closed: boolean;
   focused: boolean;
@@ -56,23 +74,36 @@ export class InlineCard implements Component {
   private _focused = false;
   readonly capturesViewportInput = true;
 
-  constructor(readonly id: string, readonly origin: CardOrigin, private readonly manager: CardManager) {}
+  constructor(
+    readonly id: string,
+    readonly origin: CardOrigin,
+    private readonly manager: CardManager,
+  ) {}
 
-  get focused(): boolean { return this._focused; }
+  get focused(): boolean {
+    return this._focused;
+  }
   set focused(value: boolean) {
     this._focused = value;
     if (this.view) this.view.focused = value;
   }
-  get title(): string { return this.presentation?.title ?? this.titleHint ?? "Web Component"; }
-  get cached(): boolean { return !!this.view && !this.view.closed; }
+  get title(): string {
+    return this.presentation?.title ?? this.titleHint ?? "Web Component";
+  }
+  get cached(): boolean {
+    return !!this.view && !this.view.closed;
+  }
 
   configure(input: Partial<Presentation>, complete = true): void {
     this.completeArgs = complete;
     if (typeof input.title === "string" && input.title.trim()) this.titleHint = input.title.trim();
     // A resolved presentation survives later renderCall passes that only carry
     // the original tool arguments (component references have no inline HTML).
-    try { this.presentation = validatePresentation(input as Presentation); }
-    catch { if (complete && !this.presentation) this.presentation = undefined; }
+    try {
+      this.presentation = validatePresentation(input as Presentation);
+    } catch {
+      if (complete && !this.presentation) this.presentation = undefined;
+    }
   }
   hydrate(result: InteractionResult): void {
     // Historical tool results must not overwrite a newer state of the card.
@@ -85,16 +116,27 @@ export class InlineCard implements Component {
 
   render(available: number): string[] {
     this.width = Math.max(1, Math.min(MAX_COLUMNS, available));
-    const rawAction = !this.completeArgs ? "[...]"
-      : !this.presentation ? "[…]"
-      : !this.manager.mouseAvailable ? this.open ? "[Ctrl+Q]" : "[Ctrl+Alt+W]"
-      : this.open ? "[Close]" : this.cached ? "[Reopen]" : "[Open]";
+    const rawAction = !this.completeArgs
+      ? "[...]"
+      : !this.presentation
+        ? "[…]"
+        : !this.manager.mouseAvailable
+          ? this.open
+            ? "[Ctrl+Q]"
+            : "[Ctrl+Alt+W]"
+          : this.open
+            ? "[Close]"
+            : this.cached
+              ? "[Reopen]"
+              : "[Open]";
     const action = truncateToWidth(rawAction, this.width);
     this.actionStart = Math.max(0, this.width - visibleWidth(action));
     const label = truncateToWidth((this.open ? "▾ " : "▸ ") + this.title, Math.max(0, this.actionStart - 1));
     const padding = " ".repeat(Math.max(0, this.actionStart - visibleWidth(label)));
     const color = this.focused ? "accent" : "toolTitle";
-    const header = this.theme ? this.theme.fg(color, this.theme.bold(label)) + padding + this.theme.fg("accent", action) : label + padding + action;
+    const header = this.theme
+      ? this.theme.fg(color, this.theme.bold(label)) + padding + this.theme.fg("accent", action)
+      : label + padding + action;
     let lines: string[];
     if (this.open && this.view) {
       // The view's original header is replaced, not duplicated. Its image still
@@ -102,24 +144,45 @@ export class InlineCard implements Component {
       lines = [header, ...this.view.render(this.width).slice(1)];
     } else {
       const result = this.result;
-      const summary = !this.completeArgs ? "  Generating component…"
-        : result?.status === "error" ? "  " + terminalText(result.message)
-        : !this.presentation ? "  Resolving component…"
-        : this.queued ? "  Ready · renders when you take your turn"
-        : this.skipped ? "  Replaced by a newer component · click to open"
-        : this.cached ? "  Closed · " + (this.manager.mouseAvailable ? "click to reopen" : "Ctrl+Alt+W to reopen") + (this.presentation?.renderer === "a2ui-v1" ? " · surface retained" : " · state kept briefly")
-        : "  " + (this.manager.mouseAvailable ? "Click to open" : "Ctrl+Alt+W to open") + (this.opened ? " again (new instance)" : "");
-      lines = [header, this.theme ? this.theme.fg(result?.status === "error" ? "error" : "muted", truncateToWidth(summary, this.width)) : truncateToWidth(summary, this.width)];
+      const summary = !this.completeArgs
+        ? "  Generating component…"
+        : result?.status === "error"
+          ? "  " + terminalText(result.message)
+          : !this.presentation
+            ? "  Resolving component…"
+            : this.queued
+              ? "  Ready · renders when you take your turn"
+              : this.skipped
+                ? "  Replaced by a newer component · click to open"
+                : this.cached
+                  ? "  Closed · " +
+                    (this.manager.mouseAvailable ? "click to reopen" : "Ctrl+Alt+W to reopen") +
+                    (this.presentation?.renderer === "a2ui-v1" ? " · surface retained" : " · state kept briefly")
+                  : "  " +
+                    (this.manager.mouseAvailable ? "Click to open" : "Ctrl+Alt+W to open") +
+                    (this.opened ? " again (new instance)" : "");
+      lines = [
+        header,
+        this.theme
+          ? this.theme.fg(result?.status === "error" ? "error" : "muted", truncateToWidth(summary, this.width))
+          : truncateToWidth(summary, this.width),
+      ];
     }
     this.height = lines.length;
     return lines;
   }
 
   handleInput(data: string): void {
-    if (data === "\x11") { this.manager.collapse(this); return; }
+    if (data === "\x11") {
+      this.manager.collapse(this);
+      return;
+    }
     // Escape hands the keyboard back to the editor, so typing a prompt is always
     // one key away while a component is focused.
-    if (data === "\x1b") { this.manager.blur(this); return; }
+    if (data === "\x1b") {
+      this.manager.blur(this);
+      return;
+    }
     if (!this.open) {
       if (data === "\r" || data === " " || data === "\n") this.manager.mount(this);
       return;
@@ -131,15 +194,19 @@ export class InlineCard implements Component {
     if (!this.open || event.y === 0) {
       if (event.type === "press" && this.completeArgs) {
         if (this.open && event.x >= this.actionStart) this.manager.collapse(this);
-        else if (!this.open) { this.manager.mount(this); if (this.open) this.manager.focus(this); }
-        else this.manager.focus(this);
+        else if (!this.open) {
+          this.manager.mount(this);
+          if (this.open) this.manager.focus(this);
+        } else this.manager.focus(this);
       }
       // Pi also synthesizes click after press/release: never toggle twice.
       return { handled: true, render: false };
     }
     return this.view?.handleMouse?.(event);
   }
-  invalidate(): void { this.view?.invalidate(); }
+  invalidate(): void {
+    this.view?.invalidate();
+  }
 }
 
 export class CardManager {
@@ -159,7 +226,9 @@ export class CardManager {
   }
 
   /** Cards currently retained for a session (open, cached, or reopenable). */
-  get retainedCards(): number { return this.cards.size; }
+  get retainedCards(): number {
+    return this.cards.size;
+  }
 
   bind(ctx: ExtensionContext): void {
     this.context = ctx;
@@ -173,7 +242,8 @@ export class CardManager {
       this.tui = tui;
       this.theme = theme;
       return {
-        render: () => [], invalidate() {},
+        render: () => [],
+        invalidate() {},
         dispose: () => {
           void this.dispose();
           this.tui = undefined;
@@ -185,17 +255,31 @@ export class CardManager {
 
   card(id: string, input?: Partial<Presentation>, origin: CardOrigin = "tool"): InlineCard {
     let card = this.cards.get(id);
-    if (!card) { card = new InlineCard(id, origin, this); this.cards.set(id, card); this.trimCards(card); }
+    if (!card) {
+      card = new InlineCard(id, origin, this);
+      this.cards.set(id, card);
+      this.trimCards(card);
+    }
     if (input) card.configure(input);
     if (!card.theme) card.theme = this.theme;
     return card;
   }
-  get mouseAvailable(): boolean { return this.tui?.mode === "fullscreen"; }
+  get mouseAvailable(): boolean {
+    return this.tui?.mode === "fullscreen";
+  }
   /** True when a presentation is waiting for the agent to settle. */
-  get pending(): boolean { return !!this.queued; }
-  requestRender(): void { this.tui?.requestRender(); }
-  notify(message: string, type: "info" | "warning" | "error" = "info"): void { this.context?.ui.notify(message, type); }
-  private focused(): Component | null | undefined { return this.tui?.getFocusedComponent?.(); }
+  get pending(): boolean {
+    return !!this.queued;
+  }
+  requestRender(): void {
+    this.tui?.requestRender();
+  }
+  notify(message: string, type: "info" | "warning" | "error" = "info"): void {
+    this.context?.ui.notify(message, type);
+  }
+  private focused(): Component | null | undefined {
+    return this.tui?.getFocusedComponent?.();
+  }
   focus(card: InlineCard): void {
     if (!this.tui || !card.open) return;
     const previous = this.focused();
@@ -212,12 +296,19 @@ export class CardManager {
     if (this.tui && this.focused() === card) this.tui.setFocus(card.previousFocus ?? null);
   }
   private status(): void {
-    const label = this.active ? "Web Component · rendered"
-      : this.queued ? "Web Component · ready for your turn"
-      : undefined;
-    this.context?.ui.setStatus("web-component", label
-      ? label + " · " + (this.mouseAvailable ? "click to focus · Esc returns to the editor" : "Ctrl+Alt+W focuses · Esc returns")
-      : undefined);
+    const label = this.active
+      ? "Web Component · rendered"
+      : this.queued
+        ? "Web Component · ready for your turn"
+        : undefined;
+    this.context?.ui.setStatus(
+      "web-component",
+      label
+        ? label +
+            " · " +
+            (this.mouseAvailable ? "click to focus · Esc returns to the editor" : "Ctrl+Alt+W focuses · Esc returns")
+        : undefined,
+    );
   }
 
   /**
@@ -225,33 +316,52 @@ export class CardManager {
    * stays rendered through the user's turn, and a submission arrives later as a
    * message from `onSubmission`.
    */
-  present(ctx: ExtensionContext, id: string, input: Presentation, origin: CardOrigin = "tool", options: { defer?: boolean } = {}): Promise<InteractionResult> {
-    if (ctx.mode !== "tui") return Promise.resolve({status:"error",message:(input.renderer === "a2ui-v1" ? "present_a2ui" : "present_web_component") + " requires Pi's interactive terminal mode."});
+  present(
+    ctx: ExtensionContext,
+    id: string,
+    input: Presentation,
+    origin: CardOrigin = "tool",
+    options: { defer?: boolean } = {},
+  ): Promise<InteractionResult> {
+    if (ctx.mode !== "tui")
+      return Promise.resolve({
+        status: "error",
+        message:
+          (input.renderer === "a2ui-v1" ? "present_a2ui" : "present_web_component") +
+          " requires Pi's interactive terminal mode.",
+      });
     let card: InlineCard;
     try {
       const presentation = validatePresentation(input);
       this.bind(ctx);
       card = this.card(id, presentation, origin);
-    } catch (error) { return Promise.resolve({status:"error",message:errorMessage(error)}); }
-    card.result = {status:"displayed"};
+    } catch (error) {
+      return Promise.resolve({ status: "error", message: errorMessage(error) });
+    }
+    card.result = { status: "displayed" };
     if (options.defer) {
       // Components belong to the user's turn: keep the newest one and mount it
       // when the agent settles instead of during the agent's own turn.
       this.enqueue(card);
-      return Promise.resolve({status:"displayed"});
+      return Promise.resolve({ status: "displayed" });
     }
-    try { this.open(card); }
-    catch (error) {
+    try {
+      this.open(card);
+    } catch (error) {
       const message = errorMessage(error);
-      card.result = {status:"error",message};
-      return Promise.resolve({status:"error",message});
+      card.result = { status: "error", message };
+      return Promise.resolve({ status: "error", message });
     }
-    return Promise.resolve({status:"displayed"});
+    return Promise.resolve({ status: "displayed" });
   }
 
   private enqueue(card: InlineCard): void {
     const previous = this.queued;
-    if (previous && previous !== card) { previous.queued = false; previous.skipped = true; previous.changed(); }
+    if (previous && previous !== card) {
+      previous.queued = false;
+      previous.skipped = true;
+      previous.changed();
+    }
     this.queued = card;
     card.queued = true;
     card.skipped = false;
@@ -274,17 +384,26 @@ export class CardManager {
     if (card.open && card.view && !card.view.closed) return;
     // One component at a time: mounting another replaces (and caches) this one.
     if (this.active && this.active !== card) this.collapse(this.active);
-    if (this.queued === card) { this.queued = undefined; card.queued = false; }
+    if (this.queued === card) {
+      this.queued = undefined;
+      card.queued = false;
+    }
     card.skipped = false;
     this.clearTimer(card);
     if (card.view?.closed) card.view = undefined;
     if (card.view) card.view.resume();
     else {
       const generation = ++card.generation;
-      const done = (event: ComponentEvent) => { queueMicrotask(() => this.finished(card, generation, event)); };
+      const done = (event: ComponentEvent) => {
+        queueMicrotask(() => this.finished(card, generation, event));
+      };
       card.view = this.options.createView
         ? this.options.createView(this.tui, card.presentation, done)
-        : new ComponentView(this.tui, card.presentation, done, {maxColumns:MAX_COLUMNS,maxRows:22,heightRatio:0.6});
+        : new ComponentView(this.tui, card.presentation, done, {
+            maxColumns: MAX_COLUMNS,
+            maxRows: 22,
+            heightRatio: 0.6,
+          });
     }
     card.open = true;
     card.opened = true;
@@ -309,7 +428,10 @@ export class CardManager {
     this.restoreFocus(card);
     card.lastUsed = ++this.sequence;
     if (card.cached && card.presentation?.renderer !== "a2ui-v1") {
-      card.cacheTimer = setTimeout(() => { this.dropView(card); card.changed(); }, this.options.cacheMs ?? 120_000);
+      card.cacheTimer = setTimeout(() => {
+        this.dropView(card);
+        card.changed();
+      }, this.options.cacheMs ?? 120_000);
       card.cacheTimer.unref();
     }
     this.trimCache();
@@ -323,7 +445,10 @@ export class CardManager {
    * turn always starts from a clean screen.
    */
   closeAll(preserveA2ui = false): void {
-    if (this.queued && !(preserveA2ui && this.queued.presentation?.renderer === "a2ui-v1")) { this.queued.queued = false; this.queued = undefined; }
+    if (this.queued && !(preserveA2ui && this.queued.presentation?.renderer === "a2ui-v1")) {
+      this.queued.queued = false;
+      this.queued = undefined;
+    }
     if (!(preserveA2ui && this.active?.presentation?.renderer === "a2ui-v1")) this.active = undefined;
     for (const card of this.cards.values()) {
       if (preserveA2ui && card.presentation?.renderer === "a2ui-v1") continue;
@@ -338,10 +463,11 @@ export class CardManager {
 
   /** Open from user input: surface failures on the card instead of throwing. */
   mount(card: InlineCard): void {
-    try { this.open(card); }
-    catch (error) {
+    try {
+      this.open(card);
+    } catch (error) {
       const message = errorMessage(error);
-      card.result = {status:"error",message};
+      card.result = { status: "error", message };
       this.context?.ui.notify(message, "error");
       card.changed();
     }
@@ -351,10 +477,20 @@ export class CardManager {
   focusLast(ctx: ExtensionContext): void {
     this.bind(ctx);
     const newest = (list: InlineCard[]) => list.sort((a, b) => b.lastUsed - a.lastUsed)[0];
-    const openCard = newest([...this.cards.values()].filter(card => card.open));
-    if (openCard) { this.focus(openCard); return; }
-    if (this.queued) { this.mount(this.queued); const queued = this.cards.get(this.queued.id); if (queued?.open) this.focus(queued); return; }
-    const card = this.lastCard ?? newest([...this.cards.values()].filter(candidate => candidate.presentation && candidate.completeArgs));
+    const openCard = newest([...this.cards.values()].filter((card) => card.open));
+    if (openCard) {
+      this.focus(openCard);
+      return;
+    }
+    if (this.queued) {
+      this.mount(this.queued);
+      const queued = this.cards.get(this.queued.id);
+      if (queued?.open) this.focus(queued);
+      return;
+    }
+    const card =
+      this.lastCard ??
+      newest([...this.cards.values()].filter((candidate) => candidate.presentation && candidate.completeArgs));
     if (!card) return;
     this.mount(card);
     if (card.open) this.focus(card);
@@ -362,12 +498,13 @@ export class CardManager {
 
   async sendA2ui(cardId: string, messages: unknown, widgets?: unknown): Promise<void> {
     const card = this.cards.get(cardId);
-    if (!card || card.presentation?.renderer !== "a2ui-v1" || !card.view?.sendA2ui) throw new Error("A2UI surface is not running; it may have been closed or not yet mounted.");
-    await card.view.sendA2ui(messages,widgets);
+    if (!card || card.presentation?.renderer !== "a2ui-v1" || !card.view?.sendA2ui)
+      throw new Error("A2UI surface is not running; it may have been closed or not yet mounted.");
+    await card.view.sendA2ui(messages, widgets);
   }
 
   async queryA2ui(cardId: string): Promise<unknown> {
-    const card=this.cards.get(cardId);
+    const card = this.cards.get(cardId);
     if (!card || card.presentation?.renderer !== "a2ui-v1" || !card.view?.queryA2ui) return undefined;
     return card.view.queryA2ui();
   }
@@ -377,26 +514,36 @@ export class CardManager {
     if (!card || card.presentation?.renderer !== "a2ui-v1") return;
     if (this.queued === card) this.queued = undefined;
     if (this.active === card) this.active = undefined;
-    this.restoreFocus(card); card.open = false; card.queued = false;
-    this.dropView(card); card.presentation = undefined;
-    card.result = {status:"error",message:"A2UI surface deleted."};
-    this.cards.delete(cardId); this.status(); card.changed();
+    this.restoreFocus(card);
+    card.open = false;
+    card.queued = false;
+    this.dropView(card);
+    card.presentation = undefined;
+    card.result = { status: "error", message: "A2UI surface deleted." };
+    this.cards.delete(cardId);
+    this.status();
+    card.changed();
   }
 
   private finished(card: InlineCard, generation: number, event: ComponentEvent): void {
     if (card.generation !== generation) return;
     if (event.status === "submitted" && card.presentation?.renderer === "a2ui-v1") return;
     if (event.status === "message") {
-      const payload = event.value && typeof event.value === "object" && !Array.isArray(event.value) ? event.value.message : undefined;
+      const payload =
+        event.value && typeof event.value === "object" && !Array.isArray(event.value) ? event.value.message : undefined;
       // A collapsed surface may keep running, but it cannot speak for the user.
       // Allow only renderer function responses, which answer a host-initiated
       // RPC; actions, agent function calls and error envelopes would start a turn.
       if (!card.open) {
-        const response = payload && typeof payload === "object" && !Array.isArray(payload) && "rendererFunctionResponse" in payload;
+        const response =
+          payload && typeof payload === "object" && !Array.isArray(payload) && "rendererFunctionResponse" in payload;
         if (!response) return;
       }
-      try { this.options.onMessage?.(card, event.value); }
-      catch (error) { this.context?.ui.notify(errorMessage(error), "error"); }
+      try {
+        this.options.onMessage?.(card, event.value);
+      } catch (error) {
+        this.context?.ui.notify(errorMessage(error), "error");
+      }
       return;
     }
     const wasOpen = card.open;
@@ -404,15 +551,18 @@ export class CardManager {
     if (!wasOpen) return; // a hidden runtime cannot speak for the user
     card.open = false;
     this.restoreFocus(card);
-    if (event.status === "error") card.result = {status:"error",message:event.message};
+    if (event.status === "error") card.result = { status: "error", message: event.message };
     this.status();
     card.changed();
     if (event.status !== "submitted") return;
     const value = event.value;
     // The user acted: every rendered component belongs to the turn that just ended.
     this.closeAll(true);
-    try { this.options.onSubmission(card, value); }
-    catch (error) { this.context?.ui.notify(errorMessage(error), "error"); }
+    try {
+      this.options.onSubmission(card, value);
+    } catch (error) {
+      this.context?.ui.notify(errorMessage(error), "error");
+    }
   }
   private clearTimer(card: InlineCard): void {
     if (card.cacheTimer) clearTimeout(card.cacheTimer);
@@ -424,13 +574,18 @@ export class CardManager {
     card.view = undefined;
     card.generation++;
     if (!view) return;
-    const closing = view.disposeAsync().catch(()=>{});
+    const closing = view.disposeAsync().catch(() => {});
     this.closing.add(closing);
-    void closing.finally(()=>this.closing.delete(closing));
+    void closing.finally(() => this.closing.delete(closing));
   }
   private trimCache(): void {
-    const hidden = [...this.cards.values()].filter(card=>!card.open && card.cached && card.presentation?.renderer !== "a2ui-v1").sort((a,b)=>b.lastUsed-a.lastUsed);
-    for (const card of hidden.slice(this.options.maxCachedViews ?? 1)) { this.dropView(card); card.changed(); }
+    const hidden = [...this.cards.values()]
+      .filter((card) => !card.open && card.cached && card.presentation?.renderer !== "a2ui-v1")
+      .sort((a, b) => b.lastUsed - a.lastUsed);
+    for (const card of hidden.slice(this.options.maxCachedViews ?? 1)) {
+      this.dropView(card);
+      card.changed();
+    }
   }
   /**
    * Release the least recently used cards that cannot currently be showing, so
@@ -441,7 +596,17 @@ export class CardManager {
   private trimCards(keep?: InlineCard): void {
     if (this.cards.size <= this.maxCards) return;
     const candidates = [...this.cards.values()]
-      .filter(card => card !== keep && card !== this.active && card !== this.queued && card !== this.lastCard && !card.open && !card.queued && !card.cached && card.presentation?.renderer !== "a2ui-v1")
+      .filter(
+        (card) =>
+          card !== keep &&
+          card !== this.active &&
+          card !== this.queued &&
+          card !== this.lastCard &&
+          !card.open &&
+          !card.queued &&
+          !card.cached &&
+          card.presentation?.renderer !== "a2ui-v1",
+      )
       .sort((a, b) => a.lastUsed - b.lastUsed);
     for (const card of candidates) {
       if (this.cards.size <= this.maxCards) return;
@@ -450,7 +615,10 @@ export class CardManager {
     }
   }
   async dispose(): Promise<void> {
-    if (this.queued) { this.queued.queued = false; this.queued = undefined; }
+    if (this.queued) {
+      this.queued.queued = false;
+      this.queued = undefined;
+    }
     this.active = undefined;
     for (const card of this.cards.values()) {
       card.open = false;
@@ -460,6 +628,8 @@ export class CardManager {
     }
     this.lastCard = undefined;
     this.status();
+    // Snapshot the set: entries delete themselves from it as they settle.
+    // oxlint-disable-next-line unicorn/no-useless-spread
     await Promise.allSettled([...this.closing]);
     // The manager is done with this transcript: history rows recreate their cards
     // on demand, so nothing here should outlive the session or a reload.

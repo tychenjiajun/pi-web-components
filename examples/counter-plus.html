@@ -1,18 +1,18 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<title>Counter</title>
-<counter-plus></counter-plus>
-<script type="module">
-class CounterPlus extends HTMLElement {
-  constructor() {
-    super();
-    this.count = 0;
-    this.step = 1;
-    this.min = -99;
-    this.max = 99;
-    const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `
+  <meta charset="utf-8" />
+  <title>Counter</title>
+  <counter-plus></counter-plus>
+  <script type="module">
+    class CounterPlus extends HTMLElement {
+      constructor() {
+        super();
+        this.count = 0;
+        this.step = 1;
+        this.min = -99;
+        this.max = 99;
+        const root = this.attachShadow({ mode: "open" });
+        root.innerHTML = `
       <style>
         :host {
           display: grid; place-items: center; min-height: 100vh;
@@ -79,75 +79,79 @@ class CounterPlus extends HTMLElement {
         <button id="submit">Submit</button>
         <p><kbd>↑</kbd> <kbd>↓</kbd> change · <kbd>R</kbd> reset · <kbd>Enter</kbd> submit · <kbd>Ctrl</kbd>+<kbd>Q</kbd> close</p>
       </main>`;
-    this.valueEl = root.getElementById("value");
-    this.incBtn = root.getElementById("inc");
-    this.decBtn = root.getElementById("dec");
+        this.valueEl = root.getElementById("value");
+        this.incBtn = root.getElementById("inc");
+        this.decBtn = root.getElementById("dec");
 
-    this.incBtn.onclick = () => this.setCount(this.count + this.step);
-    this.decBtn.onclick = () => this.setCount(this.count - this.step);
-    root.getElementById("reset").onclick = () => this.setCount(0);
-    root.getElementById("submit").onclick = () => this.submit();
-    root.querySelectorAll("[data-step]").forEach((btn) => {
-      btn.onclick = () => this.setStep(Number(btn.dataset.step));
-    });
-  }
-
-  connectedCallback() {
-    this.addEventListener("keydown", (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "ArrowUp" || e.key === "+" || e.key === "=") {
-        e.preventDefault(); this.setCount(this.count + this.step);
-      } else if (e.key === "ArrowDown" || e.key === "-") {
-        e.preventDefault(); this.setCount(this.count - this.step);
-      } else if (e.key === "r" || e.key === "R") {
-        e.preventDefault(); this.setCount(0);
+        this.incBtn.onclick = () => this.setCount(this.count + this.step);
+        this.decBtn.onclick = () => this.setCount(this.count - this.step);
+        root.getElementById("reset").onclick = () => this.setCount(0);
+        root.getElementById("submit").onclick = () => this.submit();
+        root.querySelectorAll("[data-step]").forEach((btn) => {
+          btn.onclick = () => this.setStep(Number(btn.dataset.step));
+        });
       }
-    });
-    requestAnimationFrame(() => this.incBtn.focus());
-  }
 
-  setStep(step) {
-    this.step = step;
-    this.shadowRoot.querySelectorAll("[data-step]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(Number(btn.dataset.step) === step));
-    });
-    this.render();
-  }
+      connectedCallback() {
+        this.addEventListener("keydown", (e) => {
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+          if (e.key === "ArrowUp" || e.key === "+" || e.key === "=") {
+            e.preventDefault();
+            this.setCount(this.count + this.step);
+          } else if (e.key === "ArrowDown" || e.key === "-") {
+            e.preventDefault();
+            this.setCount(this.count - this.step);
+          } else if (e.key === "r" || e.key === "R") {
+            e.preventDefault();
+            this.setCount(0);
+          }
+        });
+        requestAnimationFrame(() => this.incBtn.focus());
+      }
 
-  setCount(next) {
-    const clamped = Math.max(this.min, Math.min(this.max, next));
-    if (clamped === this.count && next !== clamped) this.flash();
-    this.count = clamped;
-    this.render();
-    if (clamped !== next) this.flash();
-  }
+      setStep(step) {
+        this.step = step;
+        this.shadowRoot.querySelectorAll("[data-step]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(Number(btn.dataset.step) === step));
+        });
+        this.render();
+      }
 
-  flash() {
-    this.valueEl.classList.remove("pulse");
-    void this.valueEl.offsetWidth;
-    this.valueEl.classList.add("pulse");
-    setTimeout(() => this.valueEl.classList.remove("pulse"), 150);
-  }
+      setCount(next) {
+        const clamped = Math.max(this.min, Math.min(this.max, next));
+        if (clamped === this.count && next !== clamped) this.flash();
+        this.count = clamped;
+        this.render();
+        if (clamped !== next) this.flash();
+      }
 
-  render() {
-    this.valueEl.value = String(this.count);
-    this.valueEl.textContent = (this.count > 0 ? "+" : "") + this.count;
-    this.valueEl.classList.toggle("at-limit", this.count === this.min || this.count === this.max);
-    this.valueEl.setAttribute("aria-label", `Count ${this.count}, step ${this.step}`);
-    this.decBtn.disabled = this.count <= this.min;
-    this.incBtn.disabled = this.count >= this.max;
-    this.shadowRoot.getElementById("range").textContent =
-      `range ${this.min} … ${this.max} · step ${this.step}`;
-  }
+      flash() {
+        this.valueEl.classList.remove("pulse");
+        void this.valueEl.offsetWidth;
+        this.valueEl.classList.add("pulse");
+        setTimeout(() => this.valueEl.classList.remove("pulse"), 150);
+      }
 
-  submit() {
-    this.dispatchEvent(new CustomEvent("pi:submit", {
-      detail: { count: this.count, step: this.step, min: this.min, max: this.max },
-      bubbles: true,
-      composed: true,
-    }));
-  }
-}
-customElements.define("counter-plus", CounterPlus);
-</script>
+      render() {
+        this.valueEl.value = String(this.count);
+        this.valueEl.textContent = (this.count > 0 ? "+" : "") + this.count;
+        this.valueEl.classList.toggle("at-limit", this.count === this.min || this.count === this.max);
+        this.valueEl.setAttribute("aria-label", `Count ${this.count}, step ${this.step}`);
+        this.decBtn.disabled = this.count <= this.min;
+        this.incBtn.disabled = this.count >= this.max;
+        this.shadowRoot.getElementById("range").textContent = `range ${this.min} … ${this.max} · step ${this.step}`;
+      }
+
+      submit() {
+        this.dispatchEvent(
+          new CustomEvent("pi:submit", {
+            detail: { count: this.count, step: this.step, min: this.min, max: this.max },
+            bubbles: true,
+            composed: true,
+          }),
+        );
+      }
+    }
+    customElements.define("counter-plus", CounterPlus);
+  </script>
 </html>

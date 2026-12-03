@@ -1,20 +1,20 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<title>Ask user selection</title>
-<ask-user-selection prompt="Which approach should we build?">
-  <span slot="description">Use ↑ / ↓ to choose, Tab to Continue, then Enter.</span>
-</ask-user-selection>
-<script type="module">
-class AskUserSelection extends HTMLElement {
-  static observedAttributes = ["prompt"];
-  constructor() {
-    super();
-    this.attachShadow({ mode: "open" });
-  }
-  connectedCallback() {
-    if (this.shadowRoot.childElementCount) return;
-    this.shadowRoot.innerHTML = `
+  <meta charset="utf-8" />
+  <title>Ask user selection</title>
+  <ask-user-selection prompt="Which approach should we build?">
+    <span slot="description">Use ↑ / ↓ to choose, Tab to Continue, then Enter.</span>
+  </ask-user-selection>
+  <script type="module">
+    class AskUserSelection extends HTMLElement {
+      static observedAttributes = ["prompt"];
+      constructor() {
+        super();
+        this.attachShadow({ mode: "open" });
+      }
+      connectedCallback() {
+        if (this.shadowRoot.childElementCount) return;
+        this.shadowRoot.innerHTML = `
       <style>
         :host{display:grid;min-height:100vh;place-items:center;padding:24px;color:#eef2ff;font:20px system-ui,sans-serif;background:#151821}
         *{box-sizing:border-box} form{width:min(100%,680px);padding:28px;border:1px solid #3c4761;border-radius:18px;background:#202636}
@@ -35,25 +35,29 @@ class AskUserSelection extends HTMLElement {
         </fieldset>
         <button type="submit">Continue →</button>
       </form>`;
-    this.updatePrompt();
-    this.shadowRoot.querySelector("form").addEventListener("submit", (event) => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      // A normal DOM event crosses the shadow boundary via composed:true.
-      form.dispatchEvent(new CustomEvent("pi:submit", {
-        detail: { choice: new FormData(form).get("choice") },
-        bubbles: true,
-        composed: true,
-      }));
-    });
-    requestAnimationFrame(() => this.shadowRoot.querySelector("input").focus());
-  }
-  attributeChangedCallback() { this.updatePrompt(); }
-  updatePrompt() {
-    const heading = this.shadowRoot.querySelector("h1");
-    if (heading) heading.textContent = this.getAttribute("prompt") || "Choose an option";
-  }
-}
-customElements.define("ask-user-selection", AskUserSelection);
-</script>
+        this.updatePrompt();
+        this.shadowRoot.querySelector("form").addEventListener("submit", (event) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          // A normal DOM event crosses the shadow boundary via composed:true.
+          form.dispatchEvent(
+            new CustomEvent("pi:submit", {
+              detail: { choice: new FormData(form).get("choice") },
+              bubbles: true,
+              composed: true,
+            }),
+          );
+        });
+        requestAnimationFrame(() => this.shadowRoot.querySelector("input").focus());
+      }
+      attributeChangedCallback() {
+        this.updatePrompt();
+      }
+      updatePrompt() {
+        const heading = this.shadowRoot.querySelector("h1");
+        if (heading) heading.textContent = this.getAttribute("prompt") || "Choose an option";
+      }
+    }
+    customElements.define("ask-user-selection", AskUserSelection);
+  </script>
 </html>

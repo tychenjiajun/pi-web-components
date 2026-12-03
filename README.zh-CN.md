@@ -23,9 +23,9 @@ pi --tui-mode fullscreen -e ./index.ts
 
 扩展也支持使用 A2UI v1.0 组合和更新界面，并允许 agent 在会话中创建 Web Component。使用 `list_a2ui_catalogs` 查看目录，`present_a2ui` 创建界面，`update_a2ui` 更新界面；`register_session_web_component` 可注册即时组件供 A2UI 的 `SessionWidget` 使用。注册内容会保存在 Pi 会话历史中；不要在组件源码中放入秘密。具体格式、限制与安全说明见 [A2UI surfaces](README.md#a2ui-surfaces)。
 
-`setup:pixel` 会显式下载 Pixel 体积不小的定制 Electron 运行时。本仓库的 pnpm 配置抑制了该依赖的 postinstall；其他包管理器或安装环境可能会自动执行上游 Pixel 的下载脚本。Pixel 固定为 0.3.7 版本，当前需要其定制版 Electron 45.4.1；普通 Electron 二进制无法替换。
+`setup:pixel` 会显式下载 Pixel 体积不小的定制 Electron 运行时。本仓库的 pnpm 配置抑制了该依赖的 postinstall；其他包管理器或安装环境可能会自动执行上游 Pixel 的下载脚本。Pixel 固定为 0.3.9 版本，当前需要其定制版 Electron 45.5.0；普通 Electron 二进制无法替换。
 
-安装脚本使用上游的 SHA-256 校验。如果发布包下载受阻或过慢，可以从[官方发布页](https://github.com/zenbu-labs/terminal-browser/releases/tag/electron-v45.4.1)下载对应的官方 ZIP、`electron.d.ts` 与 `SHASUMS256.txt`，然后运行：
+安装脚本使用上游的 SHA-256 校验。如果发布包下载受阻或过慢，可以从[官方发布页](https://github.com/zenbu-labs/terminal-browser/releases/tag/electron-v45.5.0)下载对应的官方 ZIP、`electron.d.ts` 与 `SHASUMS256.txt`，然后运行：
 
 ```sh
 pnpm setup:pixel --from-dir /path/to/official-assets
@@ -79,12 +79,14 @@ Pixel 需要 Kitty Unicode 占位符；它不会把任意网页变成终端原�
 
 ```ts
 type Args =
-  | { component: string;  // 已注册的组件名，或指向目录 / .html 文件的路径
-      data?: unknown;     // JSON 数据模型，≤64 KiB（默认取 meta.json 的 defaultData）
+  | {
+      component: string; // 已注册的组件名，或指向目录 / .html 文件的路径
+      data?: unknown; // JSON 数据模型，≤64 KiB（默认取 meta.json 的 defaultData）
     }
-  | { html: string;       // 临时的自包含文档/片段，最大 256 KiB
-      title: string;      // 1–120 个字符
-      data?: unknown;     // 同样会作为 window.pi.model 注入
+  | {
+      html: string; // 临时的自包含文档/片段，最大 256 KiB
+      title: string; // 1–120 个字符
+      data?: unknown; // 同样会作为 window.pi.model 注入
     };
 ```
 
@@ -108,11 +110,13 @@ type Args =
         <button>Choose this option</button>
       `;
       root.querySelector("button").addEventListener("click", (event) => {
-        event.currentTarget.dispatchEvent(new CustomEvent("pi:submit", {
-          detail: { choice: "hello" },
-          bubbles: true,
-          composed: true,
-        }));
+        event.currentTarget.dispatchEvent(
+          new CustomEvent("pi:submit", {
+            detail: { choice: "hello" },
+            bubbles: true,
+            composed: true,
+          }),
+        );
       });
     }
   }
@@ -134,11 +138,11 @@ detail 在浏览器中做 JSON 序列化，并在 Pi 中再次校验：最多 64
 └── meta.json        # title、description、defaultData、dataSchema、a11y
 ```
 
-| 作用域 | 位置 | 说明 |
-| --- | --- | --- |
-| 项目级 | `<project>/.pi/web-components/<name>/` | 随仓库提交；更近的祖先目录会遮蔽更远的同名组件。 |
-| 全局 | `~/.pi/web-components/<name>/` 或 `$PI_WEB_COMPONENTS_HOME` | 对所有项目可用。 |
-| 临时 | 任意目录或 `.html` 文件 | 不会按名称被发现；用 `project:`/`global:`/`path:` 前缀明确指定。 |
+| 作用域 | 位置                                                        | 说明                                                             |
+| ------ | ----------------------------------------------------------- | ---------------------------------------------------------------- |
+| 项目级 | `<project>/.pi/web-components/<name>/`                      | 随仓库提交；更近的祖先目录会遮蔽更远的同名组件。                 |
+| 全局   | `~/.pi/web-components/<name>/` 或 `$PI_WEB_COMPONENTS_HOME` | 对所有项目可用。                                                 |
+| 临时   | 任意目录或 `.html` 文件                                     | 不会按名称被发现；用 `project:`/`global:`/`path:` 前缀明确指定。 |
 
 名称只包含小写字母、数字和连字符，并且必须与目录名一致。`present_web_component({component:"rating-form", data:{...}})` 按 项目 → 全局 的顺序解析；`data` 会替换 `defaultData`，渲染前会按 `dataSchema.required` 与 `dataSchema.properties[].type` 做浅层校验。
 
@@ -149,8 +153,7 @@ detail 在浏览器中做 JSON 序列化，并在 Pi 中再次校验：最多 64
 <script type="module">
   class ReviewPanel extends HTMLElement {
     connectedCallback() {
-      this.attachShadow({ mode: "open" }).innerHTML =
-        `<bar-chart></bar-chart><rating-form></rating-form>`;
+      this.attachShadow({ mode: "open" }).innerHTML = `<bar-chart></bar-chart><rating-form></rating-form>`;
     }
   }
   customElements.define("review-panel", ReviewPanel);
@@ -242,12 +245,18 @@ CSP 允许自包含的 inline/data/blob 代码与资源，同时阻断远程资�
 ## 开发与验证
 
 ```sh
+pnpm fmt              # oxfmt：写入格式修复
+pnpm fmt:check        # oxfmt：只检查格式
+pnpm lint             # oxlint，通过 oxlint-tsgolint 做类型感知检查
+pnpm lint:fix         # oxlint 自动修复
 pnpm typecheck
 pnpm test             # 全部单元测试与真实 Pixel 测试
 pnpm test:unit        # 不需要浏览器（含组件注册表/契约测试）
 pnpm test:pixel       # Pixel 帧/占位符单元 + 真实定制 Electron 测试
 pnpm test:pixel-tui   # 真实 Pi CLI 中的 Pixel，包括 counter/缩放/重开
 ```
+
+CI 在每次推送和拉取请求时运行 `pnpm fmt:check`、`pnpm lint`、`pnpm typecheck` 与无需浏览器的单元测试。
 
 如果未安装 Pixel 运行时，真实的 Pixel 测试会被明确跳过。运行 `pnpm setup:pixel` 以启用它们。PTY 测试需要 Python 3 与 POSIX PTY，且不产生任何 LLM/API 调用。
 

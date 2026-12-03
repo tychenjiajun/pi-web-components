@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseSubmission, terminalText, validatePresentation, MAX_HTML_BYTES, MAX_RESULT_BYTES } from "../src/protocol.js";
+import {
+  parseSubmission,
+  terminalText,
+  validatePresentation,
+  MAX_HTML_BYTES,
+  MAX_RESULT_BYTES,
+} from "../src/protocol.js";
 
 test("presentation bounds", () => {
-  assert.deepEqual(validatePresentation({ title: "Question", html: "<my-app></my-app>" }), { title: "Question", html: "<my-app></my-app>" });
+  assert.deepEqual(validatePresentation({ title: "Question", html: "<my-app></my-app>" }), {
+    title: "Question",
+    html: "<my-app></my-app>",
+  });
   for (const html of ["", " ", "x".repeat(MAX_HTML_BYTES + 1), "中".repeat(MAX_HTML_BYTES / 2)]) {
     assert.throws(() => validatePresentation({ title: "Q", html }));
   }
@@ -17,7 +26,14 @@ test("JSON values are returned without reinterpretation", () => {
 });
 
 test("invalid, oversized, nonfinite and overly nested results are rejected", () => {
-  for (const payload of [undefined, 4, "not JSON", "1e999", '"' + "x".repeat(MAX_RESULT_BYTES) + '"', "[".repeat(34) + "0" + "]".repeat(34)]) {
+  for (const payload of [
+    undefined,
+    4,
+    "not JSON",
+    "1e999",
+    '"' + "x".repeat(MAX_RESULT_BYTES) + '"',
+    "[".repeat(34) + "0" + "]".repeat(34),
+  ]) {
     assert.throws(() => parseSubmission(payload));
   }
 });

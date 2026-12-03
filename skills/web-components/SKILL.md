@@ -23,11 +23,11 @@ Only one card is visible at once; up to four A2UI surfaces can remain active. Ag
 
 ## Standalone components: where to write
 
-| Scope | Path | When |
-| --- | --- | --- |
-| Project | `<project root>/.pi/web-components/<name>/` | Default. Committed and shared with the team. |
-| Global | `~/.pi/web-components/<name>/` | Reused across repositories (or `$PI_WEB_COMPONENTS_HOME`). |
-| Scratch | any directory or `.html` file | One-off experiments; not discoverable by name. |
+| Scope   | Path                                        | When                                                       |
+| ------- | ------------------------------------------- | ---------------------------------------------------------- |
+| Project | `<project root>/.pi/web-components/<name>/` | Default. Committed and shared with the team.               |
+| Global  | `~/.pi/web-components/<name>/`              | Reused across repositories (or `$PI_WEB_COMPONENTS_HOME`). |
+| Scratch | any directory or `.html` file               | One-off experiments; not discoverable by name.             |
 
 `<name>` is lowercase letters, digits and hyphens, and **must equal the directory
 name**. Ask before writing outside the project.
@@ -58,7 +58,7 @@ requirement on the author.
 <script type="module">
   class MyWidget extends HTMLElement {
     connectedCallback() {
-      const model = window.pi?.model ?? {};      // the only global you may read
+      const model = window.pi?.model ?? {}; // the only global you may read
       const root = this.attachShadow({ mode: "open" });
       root.innerHTML = `<style>:host{display:block}</style>…`;
       // …interaction logic stays inside the component…
@@ -76,11 +76,13 @@ Answer the agent with one explicit event (use `bubbles` **and** `composed` from
 inside Shadow DOM):
 
 ```js
-this.dispatchEvent(new CustomEvent("pi:submit", {
-  detail: { /* the full state the next step needs */ },
-  bubbles: true,
-  composed: true,
-}));
+this.dispatchEvent(
+  new CustomEvent("pi:submit", {
+    detail: {/* the full state the next step needs */},
+    bubbles: true,
+    composed: true,
+  }),
+);
 ```
 
 ## Standalone composition
@@ -95,8 +97,7 @@ Just write the tags: dependencies resolve by name, no declaration needed.
 <script type="module">
   class ReviewPanel extends HTMLElement {
     connectedCallback() {
-      this.attachShadow({ mode: "open" }).innerHTML =
-        `<bar-chart></bar-chart><rating-form></rating-form>`;
+      this.attachShadow({ mode: "open" }).innerHTML = `<bar-chart></bar-chart><rating-form></rating-form>`;
     }
   }
   customElements.define("review-panel", ReviewPanel);

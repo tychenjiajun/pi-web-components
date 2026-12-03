@@ -23,9 +23,9 @@ Components can also live on disk as reusable, named definitions in `.pi/web-comp
 
 The agent can also use A2UI v1.0 to compose and update surfaces, and register new Web Components during the session. See [A2UI surfaces](#a2ui-surfaces) and [the architecture](docs/A2UI-ARCHITECTURE.md). Session registrations are reconstructed from successful tool results on the active Pi session branch without executing their code. Pi stores the component source in session history; do not put secrets in it.
 
-`setup:pixel` explicitly downloads Pixel's large, patched Electron runtime. The pnpm configuration in this checkout suppresses that dependency postinstall; other package managers/install contexts may run upstream Pixel's downloader automatically. Version 0.3.7 of Pixel is pinned and currently requires its patched Electron 45.4.1; an ordinary Electron binary is not interchangeable.
+`setup:pixel` explicitly downloads Pixel's large, patched Electron runtime. The pnpm configuration in this checkout suppresses that dependency postinstall; other package managers/install contexts may run upstream Pixel's downloader automatically. Version 0.3.9 of Pixel is pinned and currently requires its patched Electron 45.5.0; an ordinary Electron binary is not interchangeable.
 
-The setup script uses upstream's SHA-256 verification. If release downloads are blocked or slow, download the matching official ZIP, `electron.d.ts`, and `SHASUMS256.txt` from the [official release](https://github.com/zenbu-labs/terminal-browser/releases/tag/electron-v45.4.1), then run:
+The setup script uses upstream's SHA-256 verification. If release downloads are blocked or slow, download the matching official ZIP, `electron.d.ts`, and `SHASUMS256.txt` from the [official release](https://github.com/zenbu-labs/terminal-browser/releases/tag/electron-v45.5.0), then run:
 
 ```sh
 pnpm setup:pixel --from-dir /path/to/official-assets
@@ -88,8 +88,8 @@ For example, after registering a `rating-widget` element, an A2UI component can 
   "component": "SessionWidget",
   "@catalogId": "urn:pi:a2ui:session-components:v1",
   "name": "rating-widget",
-  "model": {"@path": "/rating"},
-  "action": {"event": {"name": "rated", "context": {"value": {"@path": "/rating"}}}}
+  "model": { "@path": "/rating" },
+  "action": { "event": { "name": "rated", "context": { "value": { "@path": "/rating" } } } }
 }
 ```
 
@@ -109,12 +109,14 @@ The extension registers seven `exposure: "model-only"` tools: `present_web_compo
 
 ```ts
 type Args =
-  | { component: string;  // registered name, or a path to a directory/.html file
-      data?: unknown;     // JSON data model, ≤64 KiB (defaults to meta.json defaultData)
+  | {
+      component: string; // registered name, or a path to a directory/.html file
+      data?: unknown; // JSON data model, ≤64 KiB (defaults to meta.json defaultData)
     }
-  | { html: string;       // ad-hoc self-contained document/fragment, max 256 KiB
-      title: string;      // 1–120 characters
-      data?: unknown;     // also injected as window.pi.model
+  | {
+      html: string; // ad-hoc self-contained document/fragment, max 256 KiB
+      title: string; // 1–120 characters
+      data?: unknown; // also injected as window.pi.model
     };
 ```
 
@@ -138,11 +140,13 @@ Every call is fire-and-forget: it renders the component and returns `{"status":"
         <button>Choose this option</button>
       `;
       root.querySelector("button").addEventListener("click", (event) => {
-        event.currentTarget.dispatchEvent(new CustomEvent("pi:submit", {
-          detail: { choice: "hello" },
-          bubbles: true,
-          composed: true,
-        }));
+        event.currentTarget.dispatchEvent(
+          new CustomEvent("pi:submit", {
+            detail: { choice: "hello" },
+            bubbles: true,
+            composed: true,
+          }),
+        );
       });
     }
   }
@@ -164,11 +168,11 @@ A reusable component is a directory of files. `component.html` holds one self-co
 └── meta.json        # title, description, defaultData, dataSchema, a11y
 ```
 
-| Scope | Location | Notes |
-| --- | --- | --- |
-| Project | `<project>/.pi/web-components/<name>/` | Committed; a nearer ancestor shadows a farther one. |
-| Global | `~/.pi/web-components/<name>/` or `$PI_WEB_COMPONENTS_HOME` | Available in every project. |
-| Ad hoc | any directory or `.html` file | Never discovered by name; `project:`/`global:`/`path:` prefixes disambiguate. |
+| Scope   | Location                                                    | Notes                                                                         |
+| ------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Project | `<project>/.pi/web-components/<name>/`                      | Committed; a nearer ancestor shadows a farther one.                           |
+| Global  | `~/.pi/web-components/<name>/` or `$PI_WEB_COMPONENTS_HOME` | Available in every project.                                                   |
+| Ad hoc  | any directory or `.html` file                               | Never discovered by name; `project:`/`global:`/`path:` prefixes disambiguate. |
 
 Names are lowercase, digits and hyphens, and must equal the directory name. `present_web_component({component:"rating-form", data:{...}})` resolves project → global; `data` replaces `defaultData` and is checked shallowly against `dataSchema.required` and `dataSchema.properties[].type` before rendering.
 
@@ -179,8 +183,7 @@ A component can compose others just by nesting them: the loader scans the docume
 <script type="module">
   class ReviewPanel extends HTMLElement {
     connectedCallback() {
-      this.attachShadow({ mode: "open" }).innerHTML =
-        `<bar-chart></bar-chart><rating-form></rating-form>`;
+      this.attachShadow({ mode: "open" }).innerHTML = `<bar-chart></bar-chart><rating-form></rating-form>`;
     }
   }
   customElements.define("review-panel", ReviewPanel);
@@ -272,6 +275,10 @@ Current limitations:
 ## Development and verification
 
 ```sh
+pnpm fmt              # oxfmt: write formatting fixes
+pnpm fmt:check        # oxfmt: verify formatting only
+pnpm lint             # oxlint, type-aware via oxlint-tsgolint
+pnpm lint:fix         # oxlint with autofixes
 pnpm typecheck
 pnpm test             # all unit and real-Pixel tests
 pnpm test:unit        # no browser required (includes the component registry/contract tests)
@@ -279,7 +286,7 @@ pnpm test:pixel       # Pixel frame/placeholder units + real patched-Electron te
 pnpm test:pixel-tui   # Pixel in the real Pi CLI, including counter/resize/reopen
 ```
 
-CI runs `pnpm typecheck` and the browser-free unit suite on every push and pull request. Real Pixel tests are explicitly skipped if its runtime is not installed. Run `pnpm setup:pixel` to enable them locally. The PTY test requires Python 3 and a POSIX PTY, and makes no LLM/API calls.
+CI runs `pnpm fmt:check`, `pnpm lint`, `pnpm typecheck` and the browser-free unit suite on every push and pull request. Real Pixel tests are explicitly skipped if its runtime is not installed. Run `pnpm setup:pixel` to enable them locally. The PTY test requires Python 3 and a POSIX PTY, and makes no LLM/API calls.
 
 The Pixel PTY test opens a counter below synthetic response/thinking text, increments it, resizes Pi, collapses it, **clicks its actual terminal coordinates to reopen**, and verifies its count is retained. A headless xterm replay asserts the image is below the text, never exceeds 22 rows, and leaves no image cells over text after collapse. It then tests selection and 2048 and checks that the guest never switches Pi's alternate screen. A separate integration test uses Pi's real ToolExecutionComponent to verify tool-row placement and click forwarding. These are terminal-layout/protocol/state tests, not a physical-terminal screenshot claim.
 

@@ -2,23 +2,14 @@
   "name": "pi-web-components",
   "version": "0.6.0",
   "description": "Render standards-native Web Components inside the Pi terminal with Pixel and return structured interaction results.",
-  "type": "module",
-  "license": "MIT",
   "keywords": [
-    "pi-package",
-    "pi-extension",
-    "web-components",
     "custom-elements",
-    "generative-ui"
+    "generative-ui",
+    "pi-extension",
+    "pi-package",
+    "web-components"
   ],
-  "pi": {
-    "extensions": [
-      "./index.ts"
-    ],
-    "skills": [
-      "./skills"
-    ]
-  },
+  "license": "MIT",
   "files": [
     "index.ts",
     "src/",
@@ -32,7 +23,12 @@
     "scripts/",
     "NOTICE"
   ],
+  "type": "module",
   "scripts": {
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt .",
+    "fmt:check": "oxfmt --check .",
     "typecheck": "tsc --noEmit",
     "setup:pixel": "node scripts/setup-pixel.mjs",
     "test": "tsx --test --test-concurrency=1 test/*.test.ts",
@@ -40,34 +36,45 @@
     "test:pixel": "tsx --test test/pixel-unit.test.ts test/pixel.test.ts",
     "test:pixel-tui": "python3 test/tui-smoke.py"
   },
-  "engines": {
-    "node": ">=22"
-  },
   "dependencies": {
     "@a2ui/lit": "0.17.0",
     "@a2ui/markdown-it": "0.2.5",
     "@a2ui/web_core": "0.17.0",
-    "@zenbu-labs/pixel": "0.3.7",
+    "@zenbu-labs/pixel": "0.3.9",
     "esbuild": "0.28.2",
     "lit": "3.3.3",
     "react": "18.3.1",
     "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-tui": "1.7.0",
+    "@types/node": "^22.20.7",
+    "@xterm/headless": "6.0.0",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "tsx": "^4.20.0",
+    "typebox": "^1.4.7",
+    "typescript": "^7.0.2"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "^1.7.0",
     "@earendil-works/pi-tui": "^1.7.0",
     "typebox": "^1.0.0"
   },
-  "devDependencies": {
-    "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0",
-    "@types/node": "^22.0.0",
-    "@xterm/headless": "6.0.0",
-    "ajv": "8.17.1",
-    "ajv-formats": "3.0.1",
-    "tsx": "^4.20.0",
-    "typebox": "^1.4.7",
-    "typescript": "^5.9.3"
+  "engines": {
+    "node": ">=22"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
   }
 }

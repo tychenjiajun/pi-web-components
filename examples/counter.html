@@ -1,12 +1,15 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><title>Counter</title>
-<counter-demo></counter-demo>
-<script type="module">
-class CounterDemo extends HTMLElement {
-  constructor(){
-    super();this.count=0;
-    const root=this.attachShadow({mode:"open"});
-    root.innerHTML=`<style>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Counter</title>
+  <counter-demo></counter-demo>
+  <script type="module">
+    class CounterDemo extends HTMLElement {
+      constructor() {
+        super();
+        this.count = 0;
+        const root = this.attachShadow({ mode: "open" });
+        root.innerHTML = `<style>
       :host{display:grid;place-items:center;min-height:100vh;background:#151821;color:#edf2ff;font:24px system-ui}
       main{text-align:center}h1{font-size:32px}output{display:block;font-size:80px;font-weight:800;margin:20px}
       button{font:inherit;padding:16px 24px;margin:8px;border:0;border-radius:12px;background:#9dc4ff;color:#10223e}
@@ -14,12 +17,22 @@ class CounterDemo extends HTMLElement {
     </style><main><h1>Native Web Component</h1><output>0</output>
     <button id="increment">+1</button><button id="submit">Submit</button>
     <p>Tab / Enter or click · resize the terminal · Ctrl+Q closes</p></main>`;
-    root.querySelector('#increment').onclick=()=>{root.querySelector('output').value=String(++this.count)};
-    root.querySelector('#submit').onclick=()=>this.dispatchEvent(new CustomEvent('pi:submit',{
-      detail:{count:this.count},bubbles:true,composed:true,
-    }));
-  }
-  connectedCallback(){requestAnimationFrame(()=>this.shadowRoot.querySelector('button').focus())}
-}
-customElements.define('counter-demo',CounterDemo);
-</script></html>
+        root.querySelector("#increment").onclick = () => {
+          root.querySelector("output").value = String(++this.count);
+        };
+        root.querySelector("#submit").onclick = () =>
+          this.dispatchEvent(
+            new CustomEvent("pi:submit", {
+              detail: { count: this.count },
+              bubbles: true,
+              composed: true,
+            }),
+          );
+      }
+      connectedCallback() {
+        requestAnimationFrame(() => this.shadowRoot.querySelector("button").focus());
+      }
+    }
+    customElements.define("counter-demo", CounterDemo);
+  </script>
+</html>
