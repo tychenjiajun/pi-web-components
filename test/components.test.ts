@@ -143,6 +143,77 @@ test("listing reports both registries, shadowing and malformed components", asyn
   assert.equal(listing.roots.at(-1)!.source, "global");
 });
 
+test("nested custom elements resolve by tag without declaring uses", async () => {
+  const wc = await workspace();
+  await component(join(wc.global, "input-field"), widget("input-field"), { description: "input" });
+  await component(join(wc.global, "knob-dial"), `<script>customElements.define("knob-dial", class extends HTMLElement {})</script>`, { description: "knob" });
+  await component(join(wc.global, "custom-panel"), `<custom-panel><input-field></input-field></custom-panel>
+<script>customElements.define("custom-panel", class extends HTMLElement {
+  connectedCallback() { this.attachShadow({mode:"open"}).innerHTML = "<knob-dial></knob-dial>" }
+})</script>`, { description: "panel" });
+
+  const panel = await resolveComponent("custom-panel", options(wc));
+  const order = [...panel.html.matchAll(/customElements\.define\("([a-z-]+)"/g)].map(match => match[1]);
+  assert.deepEqual(order, ["input-field", "knob-dial", "custom-panel"], "children register before the parent");
+  assert.deepEqual(panel.dependencies, ["input-field", "knob-dial"]);
+  assert.deepEqual(panel.warnings, []);
+
+  const listing = await listComponents(options(wc));
+  const listed = listing.components.find(component => component.name === "custom-panel")!;
+  assert.deepEqual(listed.uses, ["input-field", "knob-dial"], "the listing shows the resolved closure");
+  assert.equal(listed.warnings, undefined);
+});
+
+test("auto-resolved tags use the nearest registry and never load a component into itself", async () => {
+  const wc = await workspace();
+  await component(join(wc.project, ".pi", "web-components", "input-field"), widget("input-field", "\n<!-- project copy -->"), { description: "project input" });
+  await component(join(wc.global, "input-field"), widget("input-field", "\n<!-- global copy -->"), { description: "global input" });
+  await component(join(wc.global, "custom-panel"), `<custom-panel><input-field></input-field></custom-panel>
+<script>customElements.define("custom-panel", class extends HTMLElement {})</script>`, { description: "panel" });
+  const panel = await resolveComponent("custom-panel", options(wc));
+  assert.match(panel.html, /project copy/);
+  assert.ok(!panel.html.includes("global copy"), "a nearer registry shadows the global one");
+
+  // Defining your own tag through a variable is invisible to the static scan; the
+  // self reference must not be mistaken for a dependency cycle.
+  await component(join(wc.global, "solo-widget"), `<solo-widget></solo-widget>
+<script>const TAG = "solo-widget"; customElements.define(TAG, class extends HTMLElement {})</script>`, { description: "solo" });
+  const solo = await resolveComponent("solo-widget", options(wc));
+  assert.deepEqual(solo.dependencies, []);
+});
+
+test("autoUses:false keeps bundling explicit, and unresolved tags warn instead of failing", async () => {
+  const wc = await workspace();
+  await component(join(wc.global, "input-field"), widget("input-field"), { description: "input" });
+  await component(join(wc.global, "knob-dial"), `<script>customElements.define("knob-dial", class extends HTMLElement {})</script>`, { description: "knob" });
+  await component(join(wc.global, "manual-panel"), `<manual-panel><input-field></input-field></manual-panel>
+<script>customElements.define("manual-panel", class extends HTMLElement {})</script>`, { description: "manual", autoUses: false });
+  const manual = await resolveComponent("manual-panel", options(wc));
+  assert.deepEqual(manual.dependencies, [], "autoUses:false bundles nothing implicitly");
+  assert.ok(!/customElements\.define\("input-field"/.test(manual.html), "the nested element stays unbundled");
+
+  await component(join(wc.global, "typed-panel"), `<typed-panel><imput-field></imput-field></typed-panel>
+<script>customElements.define("typed-panel", class extends HTMLElement {})
+const chip = document.createElement("knob-dial")</script>`, { description: "typed" });
+  const typed = await resolveComponent("typed-panel", options(wc));
+  assert.deepEqual(typed.dependencies, ["knob-dial"], "createElement() is scanned too");
+  assert.equal(typed.warnings.length, 1);
+  assert.match(typed.warnings[0]!, /<imput-field> is neither defined here nor installed/);
+  const listing = await listComponents(options(wc));
+  const warned = listing.components.find(component => component.name === "typed-panel")!;
+  assert.match(warned.warnings![0]!, /component\.html/);
+});
+
+test("implicit composition still rejects cycles", async () => {
+  const wc = await workspace();
+  const root = join(wc.project, ".pi", "web-components");
+  await component(join(root, "loop-a"), `<loop-a></loop-a><loop-b></loop-b>
+<script>customElements.define("loop-a", class extends HTMLElement {})</script>`, { description: "a" });
+  await component(join(root, "loop-b"), `<loop-b></loop-b><loop-a></loop-a>
+<script>customElements.define("loop-b", class extends HTMLElement {})</script>`, { description: "b" });
+  await assert.rejects(() => resolveComponent("loop-a", options(wc)), /composition cycle: loop-a → loop-b → loop-a/);
+});
+
 test("data models are bounded JSON and are checked against the component schema", async () => {
   assert.deepEqual(normalizeJson({ a: [1, "x", null] }), { a: [1, "x", null] });
   assert.throws(() => normalizeJson(undefined), /must be a JSON value/);

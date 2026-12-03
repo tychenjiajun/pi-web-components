@@ -46,7 +46,8 @@ Everything except `description` is optional. Unknown keys are ignored.
 | `title` | string, 1–120 chars | humanized name | Card header. |
 | `description` | string, ≤300 chars | `""` | One sentence: what it shows and when to use it. The model selects components from this line. |
 | `tags` | string[], ≤8 | `[]` | Free-form grouping. |
-| `uses` | string[], ≤16 | `[]` | Components this one nests as custom elements. Names, `project:`/`global:`/`path:` references, or paths relative to this directory. Bundled recursively and deduplicated. |
+| `uses` | string[], ≤16 | `[]` | Extra dependencies the markup does not name — e.g. a tag built from data. Nested custom elements resolve automatically; see §5. |
+| `autoUses` | boolean | `true` | When `false`, only `uses` is bundled and undeclared custom elements are left alone. |
 | `defaultData` | JSON | `null` | Model used when the caller passes no `data`. |
 | `dataSchema` | JSON Schema object | — | Documented to the model; `required` and top-level `properties[].type` are checked shallowly before rendering. |
 | `a11y` | string, ≤500 chars | — | Human-readable text alternative for the rendered surface. |
@@ -60,9 +61,22 @@ bounded to 64 KiB, finite numbers and 32 levels of nesting.
 - **MUST** be one self-contained document or fragment, ≤256 KiB (the bridge
   consumes a few KiB of that budget).
 - **MUST** define exactly one custom element with a lowercase hyphenated name via
-  `customElements.define`, and render itself into its own Shadow DOM (or light
-  DOM). Global CSS is allowed but not required; Shadow DOM is recommended so the
-  component is immune to the host page.
+  `customElements.define`, and render **all** of its markup and styles into its own
+  shadow root (`this.attachShadow({ mode: "open" })`). No light-DOM content, no
+  `<style>`/`<link>` outside the shadow root, and no `:root`, `html`, `body` or
+  bare `*` selectors: a component is closed, it does not style the page it is
+  mounted in.
+- **MUST NOT** leak into the global scope. Do not write to `document`, `window`
+  or `globalThis` (`document.body`/`document.head` mutations, top-level
+  `document.addEventListener`, new globals, prototype patches), do not dispatch
+  events on `document`/`window` other than the `pi:` contract, and do not rely on
+  another component's globals. The only permitted global interactions are reading
+  `window.pi` and dispatching `pi:submit` from inside the element.
+- These two rules are **requirements, not recommendations**, and they are
+  deliberately not checked by the loader: a regex cannot prove scoping, and a
+  component that hides its global writes would only evade it. `list_web_components`
+  never sees them either. They are enforced by review and by the fact that a
+  leaked component visibly breaks its siblings in the same composed card.
 - **MUST NOT** load anything over the network. Inline all CSS/JS; use `data:` or
   `blob:` URLs for images, fonts and media.
 - **MUST NOT** use `eval`, `new Function`, workers, dynamic `import()`, `<iframe>`,
@@ -128,12 +142,7 @@ versions may claim them.
 ## 5. Composition: several components in one card
 
 Only one card is rendered at a time, so "several widgets" means one component that
-composes the others. Declare dependencies in `meta.json`:
-
-```json
-{ "description": "Bar chart above a rating form.", "uses": ["bar-chart", "rating-form"] }
-```
-
+composes the others. **Nesting is enough — nothing is declared:**
 ```html
 <review-panel></review-panel>
 <script type="module">
@@ -147,6 +156,14 @@ composes the others. Declare dependencies in `meta.json`:
 </script>
 ```
 
+The loader scans this document for custom-element tags (markup and
+`createElement("…")`), resolves each one by name in the registries — project
+ancestors nearest first, then global — and bundles it, recursively. The live
+example is [`.pi/web-components/review-panel`](../.pi/web-components/review-panel),
+which has no `uses` at all. `meta.json` `uses` stays available for tags the scan
+cannot see (built from data) or files that define no tag; it is a supplement, not
+a requirement.
+
 Guarantees the loader provides:
 
 - **Order** — every dependency's markup and script is appended before the parent's,
@@ -157,17 +174,38 @@ Guarantees the loader provides:
   `DUPLICATE_TAG` (a second `customElements.define` would throw in the browser).
 - **Budgets and lint apply to the whole bundle** — 256 KiB and the sandbox
   restrictions of §3, reported as `composed bundle line N`.
+- **Unresolved tags are reported, not fatal** — a tag that is referenced but
+  neither defined nor installed appears in `list_web_components` as a warning, so
+  typos surface without breaking a component that creates its children at run
+time.
 
 Composition rules:
 
+- **Dependencies are implicit.** Writing `<custom-panel><custom-input/></custom-panel>`
+  is enough: every custom-element tag a document mentions — in markup or via
+  `document.createElement("…")` — is looked up by name in the registries
+  (project ancestors nearest first, then global) and bundled recursively. Tags the
+  file itself defines are never treated as dependencies, and a component never
+  loads itself.
+- `meta.json` `uses` is only for what the static scan cannot see (a tag built from
+  a variable, a file with no tag of its own) and is bundled as before. No
+  declaration is needed for plain nesting.
+- A referenced tag that is neither defined in the bundle nor installed is a
+  **warning**, not an error: it usually means a typo, so `list_web_components`
+  reports it as `~ <component>: component.html: <tag> is neither defined here nor
+  installed`. A tag that is meant to stay undefined (created at runtime by a
+  parent) is fine to ignore.
 - Children read the same `window.pi.model`; the top-level component's `dataSchema`
   validates that shared model. Shape it so every child finds its own fields.
 - A child's `pi:submit` crosses both shadow roots, so one card still produces
   exactly one result. A parent may also listen for `pi:submit` and transform it.
-- Dependencies can be names, registry-qualified (`global:rating-form`), or paths
-  relative to the parent directory (`../shared/chip`). Nested `uses` work.
+- Explicit `uses` entries may be names, registry-qualified (`global:rating-form`),
+  or paths relative to the parent directory (`../shared/chip`). Explicit and
+  implicit dependencies are deduplicated by file and bundled children-first.
 - A dependency's own `meta.json` `title`/`description` are not shown; the card
   uses the top-level component's.
+- Set `"autoUses": false` to opt out (deterministic bundles, or a component that
+  intentionally references tags it does not own).
 
 ## 6. Lifecycle: render and forget
 
@@ -290,16 +328,19 @@ Therefore:
 
 ## 9. Checklist before you ship a component
 
-1. `component.html` defines one hyphenated custom element and renders from
-   `window.pi.model`.
-2. `meta.json` name equals the directory, and `description` tells the model when
+1. `component.html` defines one hyphenated custom element, renders into its own
+   open shadow root, and reads `window.pi.model`.
+2. Nothing leaks: no global styles, no `document`/`window` writes, no top-level
+   listeners, no new globals.
+3. `meta.json` name equals the directory, and `description` tells the model when
    to use it.
-3. No remote URLs, `fetch`, `eval`, workers, frames, `<base>` or `<form action>`.
-4. Fits 96×22 cells; readable at a glance; no horizontal scrolling.
-5. Fully keyboard-operable with a visible focus ring.
-6. Submits one explicit JSON payload (the full state), or has no controls at all.
-7. `a11y` describes the surface in one sentence.
-8. Stacks other components via `meta.json` `uses` rather than expecting several
-   cards; children's tags are unique and defined once.
-9. Verified once with `/web-component <name>` and discoverable via
-   `list_web_components`.
+4. No remote URLs, `fetch`, `eval`, workers, frames, `<base>` or `<form action>`.
+5. Fits 96×22 cells; readable at a glance; no horizontal scrolling.
+6. Fully keyboard-operable with a visible focus ring.
+7. Submits one explicit JSON payload (the full state), or has no controls at all.
+8. `a11y` describes the surface in one sentence.
+9. Stacks other components by nesting their tags rather than expecting several
+   cards; children's tags are unique and defined once. Use `meta.json` `uses` only
+   for tags the static scan cannot see.
+10. Verified once with `/web-component <name>` and discoverable via
+    `list_web_components`.

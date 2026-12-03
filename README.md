@@ -59,7 +59,7 @@ Pixel requires Kitty Unicode placeholders; it does not turn arbitrary webpages i
 
 The card remains in the conversation after closing or submission. It is capped at 96 columns and 22 image rows (smaller in short terminals), leaving conversation text and the editor in their normal layout. Clicking an open card gives it keyboard focus; typing in the editor does not forward that input to the browser.
 
-Nothing waits for the user. The tool returns `{"status":"displayed"}` at once and the card belongs to the user's turn: while the agent is still running the newest presentation is queued (`Ready · renders when you take your turn`) and it is mounted when the run settles. **Only one component is rendered at a time** — presenting another replaces the visible card, and reopening an older one replaces the newer. Interacting with a component sends its value back as a `web-component-response` follow-up that starts an agent turn; typing a prompt instead closes the card and runs normally. **Cards are closed when the user's turn ends** — a typed prompt, an interrupt, a submission — so each turn starts from a clean screen. To show several widgets together, compose them into one component (see `meta.json` `uses` below) instead of presenting several cards.
+Nothing waits for the user. The tool returns `{"status":"displayed"}` at once and the card belongs to the user's turn: while the agent is still running the newest presentation is queued (`Ready · renders when you take your turn`) and it is mounted when the run settles. **Only one component is rendered at a time** — presenting another replaces the visible card, and reopening an older one replaces the newer. Interacting with a component sends its value back as a `web-component-response` follow-up that starts an agent turn; typing a prompt instead closes the card and runs normally. **Cards are closed when the user's turn ends** — a typed prompt, an interrupt, a submission — so each turn starts from a clean screen. To show several widgets together, compose them into one component (just nest the tags; see §Composition below) instead of presenting several cards.
 
 The user keeps the keyboard unless they choose a card: opening a card never steals focus from the editor, clicking a card's header focuses it, `Esc` returns the keyboard to the editor and `Ctrl+Q` closes the focused card. A closed card collapses to its title, result and a clickable reopen control; **one recently collapsed browser is cached for up to two minutes**, preserving its live DOM/game state. Its terminal updates stop, but its JS/timers may keep running; this is not a frozen browser checkpoint. Cache expiry, a submission, an error or session changes release the runtime; the saved card still reopens from its original HTML as a new instance. The header distinguishes `[Reopen]` (cached) from `[Open]` (new instance).
 
@@ -138,7 +138,7 @@ A reusable component is a directory of files. `component.html` holds one self-co
 
 Names are lowercase, digits and hyphens, and must equal the directory name. `present_web_component({component:"rating-form", data:{...}})` resolves project → global; `data` replaces `defaultData` and is checked shallowly against `dataSchema.required` and `dataSchema.properties[].type` before rendering.
 
-A component can compose others with `meta.json` `"uses": ["bar-chart", "rating-form"]`. The loader bundles every dependency (recursively, deduplicated, cycle-checked) into the same document ahead of the parent, so the parent simply nests custom-element tags:
+A component can compose others just by nesting them: the loader scans the document for custom-element tags (markup and `document.createElement("…")`), resolves each one by name in the registries (project ancestors nearest first, then global) and bundles it recursively, deduplicated and cycle-checked, ahead of the parent. No declaration is needed — `.pi/web-components/review-panel` has no `uses` at all:
 
 ```html
 <review-panel></review-panel>
@@ -165,7 +165,7 @@ window.pi = { component, source, title, model, meta };
 
 ### list_web_components
 
-Takes no arguments. Returns every component in the project registries and the global registry with its name, purpose, data fields, `uses` dependencies and source, so the agent selects a component instead of hand-writing one. Malformed component directories are reported with their loader error.
+Takes no arguments. Returns every component in the project registries and the global registry with its name, purpose, data fields, bundled dependencies and source, so the agent selects a component instead of hand-writing one. Malformed component directories are reported with their loader error, and a referenced tag that is neither defined nor installed is reported as a warning.
 
 ### Results
 
@@ -215,6 +215,8 @@ Pixel frames are event-driven and only the latest complete frame is retained. **
 
 Custom Elements, lifecycle, observed attributes, Shadow DOM, slots, stylesheets, layout and DOM events are implemented by real Chromium. No component DSL, React rewrite or emulated DOM is required. The Pixel runtime's own implementation uses React; generated components do not need to. Supported browser features depend on the selected engine version, sandbox and CSP. We do not claim full Web Platform Tests conformance.
 
+A component is **closed by contract**: exactly one custom element rendered into its own open shadow root, no global styles (`html`/`body`/`:root`/bare `*`), no `document`/`window` writes and no new globals — the only permitted global interaction is reading `window.pi` and dispatching `pi:submit`. This is a must, not a recommendation, and it is intentionally not lint-enforced: a regex cannot prove scoping. It is what makes composing several components into one card safe.
+
 Generated JS does **not** run in Pi or Electron's privileged main process. It runs in an opaque-origin iframe with scripts and form events enabled. The trusted host preload exposes no Node/Pixel bridge to it. Native Node integration is disabled in renderer/subframes, context isolation and sandboxing are enabled, permissions are denied, and the Electron profile/HOME are private to the interaction. Provider credentials, NODE_OPTIONS and normal browser profiles are not inherited by the guest.
 
 CSP allows self-contained inline/data/blob code and assets while blocking remote resources, eval, workers, nested frames, base URLs and form navigation. Browser-context/session request interception adds a second layer. Reusable components are additionally linted before launch and rejected with a code, a line number and a repairable message: remote `src`/`href`/`url()`, `fetch`/`XHR`/`WebSocket`/`EventSource`, `eval`/`new Function`/workers/dynamic `import()`, `<iframe|object|embed|base>`, `<form action>`. Popups/downloads are denied, audio is muted, and file chooser dialogs are intercepted. Results are sender/channel checked and validated again in Pi. Terminal text is sanitized. Submission, errors, abort, session cleanup and cache eviction tear down the process group, sockets and private directory, including startup cancellation. Ordinary collapse retains only the bounded short-lived cache described above.
@@ -226,7 +228,7 @@ A component can submit programmatically: its result is **untrusted component dat
 Current limitations:
 
 - TUI only. RPC, print and JSON modes return an explicit unsupported-mode error.
-- One rendered component at a time (compose several widgets with `meta.json` `uses`) and one short-lived cached browser per closed card. Cards are closed when the user's turn ends; JS heap state is not checkpointed across closing or session restarts.
+- One rendered component at a time (compose several widgets by nesting them in one component) and one short-lived cached browser per closed card. Cards are closed when the user's turn ends; JS heap state is not checkpointed across closing or session restarts.
 - Kitty Unicode placeholders required for Pixel; a generic Kitty-upload capability is not proof of placeholder support.
 - Terminal-cell mouse precision; no precise IME candidate-window positioning.
 - Per-keystroke forwarding, not a faithful physical key-hold/release stream.

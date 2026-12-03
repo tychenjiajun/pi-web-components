@@ -57,13 +57,24 @@ test("invalid inputs never create a browser",async()=>{
   const blocked=await e.tool.execute("id",{title:"Framed",html:'<iframe src="data:text/html,hi"></iframe>'},undefined,undefined,e.ctx);
   assert.equal(text(blocked).code,"NESTED_FRAME");assert.match(text(blocked).message,/html:1/);
   assert.equal(e.views.length,0);
+  // Even when the row rendered before the tool rejected the fragment, it must not
+  // become an openable card.
+  const framed={title:"Framed",html:'<iframe src="data:text/html,hi"></iframe>'};
+  const card=e.tool.renderCall(framed,e.theme,e.context("blocked",framed));
+  e.tool.renderResult({details:{title:"Framed",cardId:"blocked",status:"error",message:"blocked",code:"NESTED_FRAME"}},{},e.theme,e.context("blocked",framed));
+  assert.equal(card.presentation,undefined);
+  await e.events.get("session_start")({},e.ctx);
+  card.handleMouse(e.mouse(1,0));
+  assert.equal(e.views.length,0,"a rejected fragment never opens a browser");
+  await e.events.get("session_shutdown")();
 });
 test("rendering returns immediately and never waits for the user",async()=>{
   const e=extension();
   const output=await e.tool.execute("one",args,undefined,undefined,e.ctx);
   assert.equal(output.isError,false);assert.deepEqual(text(output),{status:"displayed"});
   assert.equal(e.views.length,1);assert.equal(e.sent.length,0,"nothing is sent before the user acts");
-  assert.equal(output.details.resolved.title,"Question");
+  assert.equal(output.details.resolved,undefined,"inline HTML is not duplicated into the tool result");
+  assert.equal(output.details.component,undefined);
 });
 test("one component renders at a time and a submission answers once, as a follow-up",async()=>{
   const e=extension();
@@ -119,7 +130,34 @@ test("history cards reopen from args without executing code during rendering",as
   const card=e.tool.renderCall(args,e.theme,context);
   e.tool.renderResult({details:{title:args.title,cardId:"saved",status:"displayed"}},{},e.theme,context);
   assert.equal(e.views.length,0);assert.match(card.render(96)[1]!,/to open/);
+  assert.match(card.presentation!.html,/window\.pi/,"the bridge is rebuilt from the tool arguments");
   await e.events.get("session_start")({},e.ctx);card.handleMouse(e.mouse(1,0));assert.equal(e.views.length,1);
+  await e.events.get("session_shutdown")();
+});
+test("a later call-renderer pass never strips the composed bridge",async()=>{
+  const e=extension();const context=e.context("one",args);
+  const card=e.tool.renderCall(args,e.theme,context);
+  const output=await e.tool.execute("one",args,undefined,undefined,e.ctx);
+  e.tool.renderResult({details:output.details},{},e.theme,e.context("one",args));
+  const composed=card.presentation!.html;
+  // Pi re-runs renderCall on every updateDisplay (invalidate, resize, arg update).
+  e.tool.renderCall(args,e.theme,e.context("one",args));
+  assert.equal(card.presentation!.html,composed,"raw arguments must never replace the resolved presentation");
+  assert.match(card.presentation!.html,/window\.pi/);
+  card.handleMouse(e.mouse(1,0));assert.equal(e.views.length,1);
+  await e.events.get("session_shutdown")();
+});
+test("restored rows are openable once their result is complete",async()=>{
+  const e=extension();
+  // Pi builds history rows with argsComplete=false and only calls setArgsComplete()
+  // for live calls, so completeness must also follow from a finished result.
+  const history={...e.context("saved",args),argsComplete:false,isPartial:false};
+  const card=e.tool.renderCall(args,e.theme,history);
+  assert.equal(card.completeArgs,true);
+  e.tool.renderResult({details:{title:args.title,cardId:"saved",status:"displayed"}},{},e.theme,history);
+  await e.events.get("session_start")({},e.ctx);
+  card.handleMouse(e.mouse(1,0));
+  assert.equal(e.views.length,1,"a restored card opens from its composed arguments");
   await e.events.get("session_shutdown")();
 });
 

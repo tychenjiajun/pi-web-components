@@ -123,6 +123,24 @@ test("narrow card headers and controls never overflow the terminal",async()=>{
   await manager.dispose();
 });
 
+test("retained cards stay bounded and every card is released on dispose",async()=>{
+  const f=fixture();const manager=new CardManager({createView:f.createView,onSubmission:()=>{},maxCards:3});
+  await manager.present(f.ctx,"cap-0",input);
+  const rowCard=manager.card("cap-0"); // the reference its rendered row keeps
+  for(let index=1;index<8;index++){
+    await manager.present(f.ctx,"cap-"+index,{...input,title:"Card "+index});
+    assert.ok(manager.retainedCards<=3,"retained "+manager.retainedCards+" cards after "+(index+1)+" presentations");
+  }
+  assert.notEqual(manager.card("cap-0"),rowCard,"the oldest closed card was released from the manager");
+  // The released card is still owned by its row and is re-adopted when reopened.
+  rowCard.handleMouse(f.mouse(1,0));
+  assert.equal(rowCard.open,true);
+  assert.ok(manager.retainedCards<=3,"reopening a released card never grows the map past the cap");
+  manager.closeAll();
+  assert.ok(f.views.every(view=>view.closed),"a re-adopted card is closed with the rest");
+  await manager.dispose();
+  assert.equal(manager.retainedCards,0,"dispose releases every retained card");
+});
 test("shutdown releases every rendered browser",async()=>{
   const f=fixture();const manager=new CardManager({createView:f.createView,onSubmission:()=>{}});
   await manager.present(f.ctx,"one",input);await manager.present(f.ctx,"two",{...input,title:"Second"});

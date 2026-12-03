@@ -29,7 +29,7 @@ name**. Ask before writing outside the project.
 ```text
 <name>/
 ├── component.html   # required: one custom element, self-contained
-└── meta.json        # title/description/defaultData/dataSchema/a11y/uses
+└── meta.json        # title/description/defaultData/dataSchema/a11y (+ optional uses/autoUses)
 ```
 
 Start from `assets/component-template/`. Copy it to
@@ -41,12 +41,16 @@ chart"), not a slogan.
 
 ## Required shape
 
+Every component is closed: one custom element, one open shadow root, nothing
+written to the page or to globals. The loader does not check this — it is a
+requirement on the author.
+
 ```html
 <my-widget></my-widget>
 <script type="module">
   class MyWidget extends HTMLElement {
     connectedCallback() {
-      const model = window.pi?.model ?? {};      // injected data model
+      const model = window.pi?.model ?? {};      // the only global you may read
       const root = this.attachShadow({ mode: "open" });
       root.innerHTML = `<style>:host{display:block}</style>…`;
       // …interaction logic stays inside the component…
@@ -55,6 +59,10 @@ chart"), not a slogan.
   customElements.define("my-widget", MyWidget);
 </script>
 ```
+
+No global styles (`html`, `body`, `:root`, bare `*`), no `document.body`/
+`document.head` writes, no top-level `document.addEventListener`, no new globals.
+Styles go inside the shadow root; listeners go on elements inside it.
 
 Answer the agent with one explicit event (use `bubbles` **and** `composed` from
 inside Shadow DOM):
@@ -72,9 +80,7 @@ this.dispatchEvent(new CustomEvent("pi:submit", {
 Only one card renders at a time. When a task needs several widgets, build one
 component that nests the others — never call `present_web_component` repeatedly.
 
-```json
-{ "description": "Bar chart above a rating form.", "uses": ["bar-chart", "rating-form"] }
-```
+Just write the tags: dependencies resolve by name, no declaration needed.
 
 ```html
 <review-panel></review-panel>
@@ -89,11 +95,18 @@ component that nests the others — never call `present_web_component` repeatedl
 </script>
 ```
 
-- `uses` entries may be names, `global:`/`project:`/`path:` references, or paths
-  relative to the parent directory; nested `uses` are bundled too.
+- The loader finds every custom-element tag in your document (markup and
+  `createElement("…")`), resolves it in the registries (project nearest first,
+  then global) and bundles it. Tags you define yourself are not dependencies, and
+  a component never loads itself.
+- `meta.json` `uses` is only for tags the scan cannot see (built from a variable)
+  or files with no tag; entries may be names, `global:`/`project:`/`path:`
+  references, or paths relative to the parent directory. `"autoUses": false`
+  turns the scan off.
 - The loader appends dependencies before the parent, deduplicates them, rejects
   cycles (`CYCLIC_COMPONENT`) and two files defining the same tag
-  (`DUPLICATE_TAG`).
+  (`DUPLICATE_TAG`). A referenced tag that is neither defined nor installed is
+  reported as a warning in `list_web_components`, so a typo is visible there.
 - Children share `window.pi.model`, so shape the top-level `dataSchema` to hold
   every child's fields. A child's `pi:submit` bubbles through both shadow roots:
   one card, one result.
@@ -117,8 +130,8 @@ fix the reported line, do not rewrite the component.
 - `present_web_component` returns `{"status":"displayed"}` immediately and never
   waits. Do not poll or re-present to check for an answer.
 - Only one component is rendered at a time, and it appears when the user's turn
-  starts. Presenting another replaces the previous card; use `uses` composition
-  for several widgets instead.
+  starts. Presenting another replaces the previous card; nest components inside
+  one card for several widgets instead.
 - The user interacts (the value arrives later as a `web-component-response`
   follow-up, which starts a turn) **or** types a prompt. Either way every card is
   closed and a new turn begins.

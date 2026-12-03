@@ -18,8 +18,10 @@ export interface ComponentMeta {
   title: string;
   description: string;
   tags: string[];
-  /** Other components this one nests as custom elements (resolved at load time). */
+  /** Extra dependencies pinned by hand; nested custom elements resolve on their own. */
   uses: string[];
+  /** When false, only `uses` is bundled and nested custom elements are left alone. */
+  autoUses?: boolean;
   defaultData?: JsonValue;
   dataSchema?: Record<string, unknown>;
   a11y?: string;
@@ -34,6 +36,10 @@ export interface ComponentDefinition {
   source: ComponentSource;
   meta: ComponentMeta;
   html: string;
+  /** Every component bundled into `html`, in bundle order (children first). */
+  dependencies: string[];
+  /** Custom-element tags referenced but neither defined nor installed. */
+  warnings: string[];
 }
 
 export interface ComponentListing {
@@ -46,6 +52,8 @@ export interface ComponentListing {
   uses: string[];
   data: { fields: string[]; required: string[]; hasDefault: boolean } | null;
   a11y?: string;
+  /** Referenced custom elements that are neither defined here nor installed. */
+  warnings?: string[];
 }
 
 export interface RegistryListing {
@@ -110,7 +118,7 @@ export async function listComponents(options: RegistryOptions): Promise<Registry
       try {
         const definition = entry.kind === "dir"
           ? await loadComponent(entry.path, root.source, options)
-          : await loadHtmlFile(entry.path, root.source);
+          : await loadHtmlFile(entry.path, root.source, options);
         if (claimed.has(definition.name)) continue; // nearer registries shadow farther ones
         claimed.add(definition.name);
         components.push(summarize(definition));
@@ -145,7 +153,17 @@ async function registryEntries(root: string): Promise<RegistryEntry[]> {
 /** Resolve a component by name, by `project:`/`global:`/`path:` reference, or by filesystem path. */
 interface Target { kind: "dir" | "file"; path: string; source: ComponentSource }
 interface RawComponent { name: string; file: string; html: string; meta: ComponentMeta }
-interface Bundle { loaded: Map<string, ComponentDefinition>; parts: string[]; tags: Map<string, string>; stack: string[] }
+interface Bundle {
+  loaded: Map<string, ComponentDefinition>;
+  parts: string[];
+  tags: Map<string, string>;
+  stack: string[];
+  dependencies: string[];
+  warnings: string[];
+  /** Memo of tag → installed component, so one load scans each registry once. */
+  lookups: Map<string, Target | undefined>;
+  roots?: { source: ComponentSource; dir: string }[];
+}
 
 export async function resolveComponent(reference: string, options: RegistryOptions): Promise<ComponentDefinition> {
   return loadTarget(await resolveReference(reference, options, options.cwd), options);
@@ -207,9 +225,14 @@ function looksLikePath(ref: string): boolean {
  * definition is registered before the parent connects.
  */
 async function loadTarget(target: Target, options?: RegistryOptions): Promise<ComponentDefinition> {
-  const bundle: Bundle = { loaded: new Map(), parts: [], tags: new Map(), stack: [] };
+  const bundle: Bundle = { loaded: new Map(), parts: [], tags: new Map(), stack: [], dependencies: [], warnings: [], lookups: new Map() };
   const root = await collect(target, options, bundle);
-  return finish({ ...root, html: bundle.parts.length > 1 ? bundle.parts.join("\n") : root.html }, bundle.parts.length > 1);
+  return finish({
+    ...root,
+    html: bundle.parts.length > 1 ? bundle.parts.join("\n") : root.html,
+    dependencies: [...bundle.dependencies],
+    warnings: [...new Set(bundle.warnings)],
+  }, bundle.parts.length > 1);
 }
 
 async function collect(target: Target, options: RegistryOptions | undefined, bundle: Bundle): Promise<ComponentDefinition> {
@@ -222,21 +245,61 @@ async function collect(target: Target, options: RegistryOptions | undefined, bun
   const cached = bundle.loaded.get(key);
   if (cached) return cached;
   const raw = await readTarget(target);
-  const definition: ComponentDefinition = { name: raw.meta.name || raw.name, dir: dirname(raw.file), file: raw.file, source: target.source, meta: raw.meta, html: raw.html };
+  const isRoot = bundle.stack.length === 0;
+  const defines = definedTags(raw.html);
+  const definition: ComponentDefinition = { name: raw.meta.name || raw.name, dir: dirname(raw.file), file: raw.file, source: target.source, meta: raw.meta, html: raw.html, dependencies: [], warnings: [] };
   bundle.stack.push(key);
   for (const use of raw.meta.uses) {
     const dependency = await resolveReference(use, options, definition.dir);
     await collect(dependency, options, bundle);
   }
+  // Nested custom elements are dependencies too: resolve anything this file uses
+  // but does not define itself, so composition needs no declaration.
+  if (raw.meta.autoUses !== false && options) {
+    for (const tag of usedTags(raw.html)) {
+      if (defines.includes(tag) || bundle.tags.has(tag)) continue;
+      const found = await findInstalled(tag, options, bundle);
+      // A component usually mentions its own tag (demo markup, shadow template,
+      // createElement); that is not a dependency and must not look like a cycle.
+      if (found && resolve(found.path) !== key) await collect(found, options, bundle);
+      else if (!found) bundle.warnings.push(basename(raw.file) + ": <" + tag + "> is neither defined here nor installed");
+    }
+  }
   bundle.stack.pop();
-  for (const tag of definedTags(raw.html)) {
+  for (const tag of defines) {
     const owner = bundle.tags.get(tag);
     if (owner) throw new ComponentError("DUPLICATE_TAG", raw.file + " and " + owner + " both define <" + tag + ">; rename one of them.");
     bundle.tags.set(tag, raw.file);
   }
+  if (!isRoot) bundle.dependencies.push(definition.name);
   bundle.parts.push(raw.html);
   bundle.loaded.set(key, definition);
   return definition;
+}
+
+/** Resolve a custom-element tag against the registries, nearest first. */
+async function findInstalled(tag: string, options: RegistryOptions, bundle: Bundle): Promise<Target | undefined> {
+  if (bundle.lookups.has(tag)) return bundle.lookups.get(tag);
+  const roots = bundle.roots ?? (bundle.roots = await registries(options));
+  let target: Target | undefined;
+  for (const root of roots) {
+    const found = await findNamed(root.dir, tag);
+    if (found) { target = { kind: found.source, path: found.path, source: root.source }; break; }
+  }
+  bundle.lookups.set(tag, target);
+  return target;
+}
+
+const USE_TAG = /<([a-z][a-z0-9]*-[a-z0-9-]*)/g;
+const USE_CREATE = /createElement(?:NS)?\(\s*["'`]([a-z][a-z0-9]*-[a-z0-9-]*)["'`]/g;
+
+/** Custom-element tags a document mentions in markup or via createElement(). */
+function usedTags(html: string): string[] {
+  const source = html.replace(/<!--[\s\S]*?-->/g, "");
+  const tags = new Set<string>();
+  for (const match of source.matchAll(USE_TAG)) tags.add(match[1]!);
+  for (const match of source.matchAll(USE_CREATE)) tags.add(match[1]!);
+  return [...tags];
 }
 
 async function readTarget(target: Target): Promise<RawComponent> {
@@ -260,8 +323,8 @@ export async function loadComponent(dir: string, source: ComponentSource, option
 }
 
 /** Public: load a standalone .html file. */
-export async function loadHtmlFile(file: string, source: ComponentSource): Promise<ComponentDefinition> {
-  return loadTarget({ kind: "file", path: file, source });
+export async function loadHtmlFile(file: string, source: ComponentSource, options?: RegistryOptions): Promise<ComponentDefinition> {
+  return loadTarget({ kind: "file", path: file, source }, options);
 }
 
 function definedTags(html: string): string[] {
@@ -320,6 +383,7 @@ async function readMeta(dir: string): Promise<ComponentMeta> {
     uses = meta.uses.map((use) => (use as string).trim());
   }
   if (meta.dataSchema !== undefined && !isRecord(meta.dataSchema)) throw new ComponentError("INVALID_META", 'meta.json: "dataSchema" must be a JSON Schema object.');
+  if (meta.autoUses !== undefined && typeof meta.autoUses !== "boolean") throw new ComponentError("INVALID_META", 'meta.json: "autoUses" must be a boolean.');
   if (meta.a11y !== undefined && typeof meta.a11y !== "string") throw new ComponentError("INVALID_META", 'meta.json: "a11y" must be a string.');
   let defaultData: JsonValue | undefined;
   if (meta.defaultData !== undefined) defaultData = normalizeJson(meta.defaultData, "meta.json: defaultData");
@@ -329,6 +393,7 @@ async function readMeta(dir: string): Promise<ComponentMeta> {
     description,
     tags,
     uses,
+    autoUses: meta.autoUses === false ? false : undefined,
     defaultData,
     dataSchema: meta.dataSchema as Record<string, unknown> | undefined,
     a11y: typeof meta.a11y === "string" ? meta.a11y.slice(0, 500) : undefined,
@@ -347,9 +412,10 @@ function summarize(definition: ComponentDefinition): ComponentListing {
     tags: definition.meta.tags,
     source: definition.source,
     dir: definition.dir,
-    uses: definition.meta.uses,
+    uses: definition.dependencies.length ? definition.dependencies : definition.meta.uses,
     data: properties.length || required.length ? { fields: properties, required, hasDefault: definition.meta.defaultData !== undefined } : null,
     a11y: definition.meta.a11y,
+    ...(definition.warnings.length ? { warnings: definition.warnings } : {}),
   };
 }
 

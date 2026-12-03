@@ -20,6 +20,8 @@ export interface CardManagerOptions {
   createView?(tui: TUI, presentation: Presentation, done: (event: ComponentEvent) => void): InlineView;
   cacheMs?: number;
   maxCachedViews?: number;
+  /** Upper bound on retained card objects; the oldest closed cards are released. */
+  maxCards?: number;
 }
 type FocusTUI = TUI & { getFocusedComponent?(): Component | null };
 const MAX_COLUMNS = 96;
@@ -146,8 +148,14 @@ export class CardManager {
   private sequence = 0;
   private readonly closing = new Set<Promise<void>>();
   private lastCard?: InlineCard;
+  private readonly maxCards: number;
 
-  constructor(private readonly options: CardManagerOptions) {}
+  constructor(private readonly options: CardManagerOptions) {
+    this.maxCards = Math.max(1, Math.floor(options.maxCards ?? 32));
+  }
+
+  /** Cards currently retained for a session (open, cached, or reopenable). */
+  get retainedCards(): number { return this.cards.size; }
 
   bind(ctx: ExtensionContext): void {
     this.context = ctx;
@@ -173,7 +181,7 @@ export class CardManager {
 
   card(id: string, input?: Partial<Presentation>, origin: CardOrigin = "tool"): InlineCard {
     let card = this.cards.get(id);
-    if (!card) { card = new InlineCard(id, origin, this); this.cards.set(id, card); }
+    if (!card) { card = new InlineCard(id, origin, this); this.cards.set(id, card); this.trimCards(card); }
     if (input) card.configure(input);
     if (!card.theme) card.theme = this.theme;
     return card;
@@ -278,7 +286,11 @@ export class CardManager {
     this.active = card;
     card.lastUsed = ++this.sequence;
     this.lastCard = card;
+    // A released card (see trimCards) can still be reopened from its row; adopt
+    // it again so closeAll() and trimCache() see the running view.
+    this.cards.set(card.id, card);
     this.trimCache();
+    this.trimCards(card);
     this.status();
     card.changed();
   }
@@ -377,6 +389,23 @@ export class CardManager {
     const hidden = [...this.cards.values()].filter(card=>!card.open && card.cached).sort((a,b)=>b.lastUsed-a.lastUsed);
     for (const card of hidden.slice(this.options.maxCachedViews ?? 1)) { this.dropView(card); card.changed(); }
   }
+  /**
+   * Release the least recently used cards that cannot currently be showing, so
+   * a long session does not retain every presentation's HTML forever. A released
+   * card object may still be referenced by its rendered row; reopening it simply
+   * re-adopts it in open().
+   */
+  private trimCards(keep?: InlineCard): void {
+    if (this.cards.size <= this.maxCards) return;
+    const candidates = [...this.cards.values()]
+      .filter(card => card !== keep && card !== this.active && card !== this.queued && card !== this.lastCard && !card.open && !card.queued && !card.cached)
+      .sort((a, b) => a.lastUsed - b.lastUsed);
+    for (const card of candidates) {
+      if (this.cards.size <= this.maxCards) return;
+      this.clearTimer(card);
+      this.cards.delete(card.id);
+    }
+  }
   async dispose(): Promise<void> {
     if (this.queued) { this.queued.queued = false; this.queued = undefined; }
     this.active = undefined;
@@ -389,5 +418,8 @@ export class CardManager {
     this.lastCard = undefined;
     this.status();
     await Promise.allSettled([...this.closing]);
+    // The manager is done with this transcript: history rows recreate their cards
+    // on demand, so nothing here should outlive the session or a reload.
+    this.cards.clear();
   }
 }

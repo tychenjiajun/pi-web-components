@@ -1,8 +1,9 @@
 <review-panel></review-panel>
 <script type="module">
-  // Composition demo: meta.json "uses" bundles bar-chart and rating-form into
-  // this document, so plain custom-element tags are enough. Children read the
-  // same window.pi.model, and their pi:submit events cross both shadow roots.
+  // Composition demo: no declaration needed at all — the loader resolves the
+  // <bar-chart> and <rating-form> tags against the registry and bundles them into
+  // this document. Children read the same window.pi.model, and their pi:submit
+  // events cross both shadow roots.
   class ReviewPanel extends HTMLElement {
     connectedCallback() {
       const root = this.attachShadow({ mode: "open" });

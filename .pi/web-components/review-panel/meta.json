@@ -2,7 +2,6 @@
   "title": "Review panel",
   "description": "Stack a bar chart and a 1-5 star rating form in one card, composed from bar-chart and rating-form.",
   "tags": ["compose", "review"],
-  "uses": ["bar-chart", "rating-form"],
   "defaultData": {
     "title": "Response quality",
     "unit": "score",
