@@ -21,6 +21,8 @@ Once loaded, ask the agent to draw a component — a chart, form, picker or game
 
 Components can also live on disk as reusable, named definitions in `.pi/web-components/` (project, committed and shareable) or `~/.pi/web-components/` (global). The agent discovers them with `list_web_components` and renders one with `present_web_component({component:"rating-form", data:{score:5}})`. Three working examples ship in [.pi/web-components](.pi/web-components) — including `review-panel`, which stacks two components in one card. The rules live in [docs/COMPONENT-CONTRACT.md](docs/COMPONENT-CONTRACT.md), and the authoring workflow is packaged as the `web-components` skill.
 
+The agent can also use A2UI v1.0 to compose and update surfaces, and register new Web Components during the session. See [A2UI surfaces](#a2ui-surfaces) and [the architecture](docs/A2UI-ARCHITECTURE.md). Session registrations are reconstructed from successful tool results on the active Pi session branch without executing their code. Pi stores the component source in session history; do not put secrets in it.
+
 `setup:pixel` explicitly downloads Pixel's large, patched Electron runtime. The pnpm configuration in this checkout suppresses that dependency postinstall; other package managers/install contexts may run upstream Pixel's downloader automatically. Version 0.3.7 of Pixel is pinned and currently requires its patched Electron 45.4.1; an ordinary Electron binary is not interchangeable.
 
 The setup script uses upstream's SHA-256 verification. If release downloads are blocked or slow, download the matching official ZIP, `electron.d.ts`, and `SHASUMS256.txt` from the [official release](https://github.com/zenbu-labs/terminal-browser/releases/tag/electron-v45.4.1), then run:
@@ -48,7 +50,7 @@ Or install the local package with `pi install /absolute/path/to/pi-web-component
 - **Mouse:** when Pi supplies normalized mouse events, cell coordinates are mapped to browser pointer events, including click/drag, wheel and modifiers. Pixel's image may be clipped during resize; coordinates retain the original image scale until the replacement frame arrives.
 - **Escape** returns keyboard focus to the editor; the component does not receive it. **Ctrl+Q** (or `[Close]` in the header) closes the focused card.
 - **Reopen:** click the collapsed card/header, or press Ctrl+Alt+W to focus the newest rendered card / reopen the most recent one.
-- **Turn boundary:** typing a prompt, interrupting, or submitting a component closes every rendered card.
+- **Turn boundary:** typing a prompt, interrupting, or submitting a legacy Web Component closes legacy cards. A2UI surfaces remain active across turns until deleted or the session changes.
 - **Mouse compatibility:** Pi 1.7 dispatches component mouse events in **fullscreen** mode. In `--tui-mode regular`, use Ctrl+Alt+W; clicking cannot focus or reopen cards because that host mode has no component hit-testing. The extension does not secretly enable global mouse capture in regular mode.
 - **Counter:** Enter increments the initially focused button; Tab + Enter submits.
 - **2048:** arrows move, R restarts, Tab + Enter activates Finish & share.
@@ -56,6 +58,8 @@ Or install the local package with `pi install /absolute/path/to/pi-web-component
 Pixel requires Kitty Unicode placeholders; it does not turn arbitrary webpages into native terminal text. Its browser text remains part of the rendered image, at full image resolution — there is no low-resolution half-block fallback. Pi 1.7 needs `--tui-mode fullscreen` for component mouse dispatch.
 
 ### Inline card lifecycle
+
+The following lifecycle describes `present_web_component`. A2UI surfaces have a different, persistent lifecycle described below.
 
 The card remains in the conversation after closing or submission. It is capped at 96 columns and 22 image rows (smaller in short terminals), leaving conversation text and the editor in their normal layout. Clicking an open card gives it keyboard focus; typing in the editor does not forward that input to the browser.
 
@@ -67,9 +71,39 @@ A submission can only be reported once. If the user submits after the card was c
 
 Session history restores closed cards from the tool arguments (manual demos use durable TUI-only entries). Component-based cards also persist the resolved presentation in their tool details, so a restored session reopens them without re-reading the component directory. History rendering never starts browsers. JavaScript heap state is not serialized across process/session restarts.
 
+## A2UI surfaces
+
+The extension uses the A2UI v1.0 TypeScript SDK and renders its Basic Catalog as Web Components in Pixel. The agent can:
+
+1. Call `list_a2ui_catalogs({includeSchemas:true})` to discover the Basic and Pi session catalogs.
+2. Call `present_a2ui({title, messages})` with a `createSurface` message and optional initial updates. Each call creates one surface; up to four can remain active, with one card visible at a time.
+3. Call `update_a2ui({surfaceId, messages})` with ordered `updateComponents`, `updateDataModel`, `deleteSurface`, `callRendererFunction`, or `agentFunctionResponse` messages. For a `callRendererFunction` without a surface, use `call_a2ui_renderer({message})`. Actions and function requests arrive as `a2ui-response` follow-ups. Actions do not close the surface. Users can list surfaces with `/a2ui-surfaces` and permanently dismiss one with `/a2ui-close <surfaceId>`.
+4. Register a new custom element with `register_session_web_component`, then use the `SessionWidget` component from `urn:pi:a2ui:session-components:v1`. It can be introduced by a later update as well as at creation.
+
+For example, after registering a `rating-widget` element, an A2UI component can bind it to local state and submit that state:
+
+```json
+{
+  "id": "rating",
+  "component": "SessionWidget",
+  "@catalogId": "urn:pi:a2ui:session-components:v1",
+  "name": "rating-widget",
+  "model": {"@path": "/rating"},
+  "action": {"event": {"name": "rated", "context": {"value": {"@path": "/rating"}}}}
+}
+```
+
+A complete example is [`examples/a2ui-rating-widget.html`](examples/a2ui-rating-widget.html) with [`examples/a2ui-rating-surface.json`](examples/a2ui-rating-surface.json): register the HTML as `rating-widget`, then pass the JSON messages to `present_a2ui`.
+
+A `SessionWidget` receives resolved state through its element's `.model` property, **not** `window.pi.model`. It emits `pi:update` with JSON detail to update a writable `model` binding locally, or `pi:submit` to update that binding and invoke the declared A2UI action. Both events must bubble and be composed. If the registration supplies `dataSchema`, its root type, required fields and top-level property types are checked shallowly; an invalid submission displays an error and does not dispatch the action. For a submission to populate `action.event.context`, bind `model` to a path and reference that path in the action. Registrations use self-contained HTML with exactly one `customElements.define` matching the registered name; the renderer loads its scripts into the isolated surface. Existing standalone components can still use `window.pi` and `present_web_component`.
+
+Surface snapshots and session registrations are rebuilt from the active Pi session branch without starting a browser. Agent-supplied updates are restored; local user edits are included in restored snapshots only when `sendDataModel:true` causes them to be sent in A2UI metadata. With that flag enabled, current model state is also included when a new Pi agent turn begins. Reopening starts a fresh browser, not a serialized JavaScript heap. A manually closed A2UI card remains cached until it is deleted or the session changes, so its scripts may continue running. Surface and message sizes are bounded; only the Basic and Pi session catalogs are installed. The Pixel sandbox blocks network access and external windows, so network-dependent Basic Catalog functions and media cannot work as on an unrestricted browser. The SDK is used for protocol processing, but this project has not yet passed an independent full v1.0 conformance suite.
+
+Generated components and the A2UI renderer share the same sandboxed surface: generated code can read that surface's data and forge events. A reported action is untrusted data, **not proof of human authorization**; require a trusted Pi confirmation for consequential operations.
+
 ## Tools
 
-The extension registers two `exposure: "model-only"` tools. Call them directly, not through codemode/nested tool execution: `present_web_component`'s own tool row is the interactive card.
+The extension registers seven `exposure: "model-only"` tools: `present_web_component`, `list_web_components`, `register_session_web_component`, `present_a2ui`, `update_a2ui`, `list_a2ui_catalogs`, and `call_a2ui_renderer`. Call the presentation tools directly, not through codemode/nested execution: their tool rows hold the interactive cards.
 
 ### present_web_component
 

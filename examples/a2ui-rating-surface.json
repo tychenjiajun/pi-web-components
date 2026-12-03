@@ -1,0 +1,27 @@
+[
+  {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "rating",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+        { "id": "root", "component": "Column", "children": ["heading", "rating"] },
+        { "id": "heading", "component": "Text", "text": "Rate this response" },
+        {
+          "id": "rating",
+          "component": "SessionWidget",
+          "@catalogId": "urn:pi:a2ui:session-components:v1",
+          "name": "rating-widget",
+          "model": { "@path": "/rating" },
+          "action": {
+            "event": {
+              "name": "rating_submitted",
+              "context": { "rating": { "@path": "/rating" } }
+            }
+          }
+        }
+      ],
+      "dataModel": { "rating": { "score": 4 } }
+    }
+  }
+]

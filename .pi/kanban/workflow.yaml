@@ -1,0 +1,15 @@
+name: Feature work
+initial: new
+statuses:
+  - id: new
+    label: New
+  - id: working
+    label: Working
+    active: true
+  - id: done
+    label: Done
+    terminal: true
+transitions:
+  new: [working]
+  working: [new, done]
+  done: [working]

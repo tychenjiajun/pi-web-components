@@ -26,7 +26,10 @@ master, slave = pty.openpty()
 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 100, 720, 900))
 # Capability detection is deterministic; this is a byte-level integration test,
 # not a claim that this PTY implements a terminal graphics protocol.
-env = dict(os.environ, PI_OFFLINE="1", TERM="xterm-kitty", PI_TRUE_COLOR="1", PI_IMAGE_PROTOCOL="kitty")
+# Do not inherit provider/model credentials or Pi session configuration. The
+# explicit offline fixture provider below performs no network requests.
+env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") if key in os.environ}
+env.update(PI_OFFLINE="1", TERM="xterm-kitty", PI_TRUE_COLOR="1", PI_IMAGE_PROTOCOL="kitty")
 
 output = bytearray()
 all_output = bytearray()
@@ -37,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix="pi-wc-tui-") as config:
         shutil.which("node"), str(cli), "--agent-dir", config,
         "--no-session", "--no-extensions", "--no-mcp", "--no-skills",
         "--no-prompt-templates", "--no-context-files", "--offline",
-        "--approve", "--tui-mode", "fullscreen",
+        "--approve", "--tui-mode", "fullscreen", "--provider", "offline-fixture", "--model", "no-network",
         "--extension", str(ROOT / "index.ts"),
         "--extension", str(ROOT / "test/tui-context.ts"),
     ], stdin=slave, stdout=slave, stderr=slave, cwd=ROOT, env=env, start_new_session=True)
@@ -141,12 +144,43 @@ with tempfile.TemporaryDirectory(prefix="pi-wc-tui-") as config:
         until("\u25be 2048".encode())
         until("\U0010EEEE".encode())
         drain(2)
+        os.write(master, b"\x1b\x17")  # explicitly focus; opening a card never steals focus
+        drain(.2)
         os.write(master, b"\x11")
         until(b"[Reopen]")
 
+        # Exercise the A2UI tool row and action through the real Pi TUI, using
+        # the no-network fixture provider rather than a real model.
+        output.clear()
+        os.write(master, b"MAKE_A2UI_FIXTURE\r")
+        until(b"A2UI Live")
+        until("\U0010EEEE".encode())
+        drain(.5)
+        os.write(master, b"\x1b\x17")
+        drain(.2)
+        os.write(master, b"\t\r")
+        until(b"smoke_confirm")
+        drain(.5)
+        os.write(master, b"\x1b")  # give keyboard focus back to Pi
+        drain(.2)
+        output.clear()
+        os.write(master, b"/a2ui-close smoke\r")
+        until(b"Dismissed A2UI surface smoke")
+        drain(.3)
+        output.clear()
+        os.write(master, b"MAKE_A2UI_JIT_FIXTURE\r")
+        until(b"A2UI JIT")
+        until("\U0010EEEE".encode())
+        drain(.5)
+        os.write(master, b"\x1b\x17")
+        drain(.2)
+        os.write(master, b"\t\r")
+        until(b"jit_confirm")
+        until(b'"score":6')
+
         assert all_output.count(b"\x1b[?1049h") == 1, "guest must not enter alternate screen"
         assert all_output.count(b"\x1b[?1049l") == 0, "guest must not leave Pi alternate screen"
-        print("PASS: real Pi TUI + Pixel: selection → result → reopen 2048 → Ctrl+Q",
+        print("PASS: real Pi TUI + Pixel: selection → result → reopen 2048 → Ctrl+Q → A2UI + JIT actions",
               "+ inline-layout/resize/click-reopen/state")
     except BaseException:
         (ROOT / "artifacts").mkdir(exist_ok=True)

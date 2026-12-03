@@ -21,6 +21,8 @@ pi --tui-mode fullscreen -e ./index.ts
 
 组件也可以以「可复用的具名定义」形式存放在磁盘上：`.pi/web-components/`（项目级，随仓库提交、可共享）或 `~/.pi/web-components/`（全局）。agent 通过 `list_web_components` 发现它们，并用 `present_web_component({component:"rating-form", data:{score:5}})` 渲染其中一个。[.pi/web-components](.pi/web-components) 附带了三个可运行的示例——包括把两个组件叠在一张卡片里的 `review-panel`。完整规则见 [docs/COMPONENT-CONTRACT.md](docs/COMPONENT-CONTRACT.md)，编写流程被打包成 `web-components` 技能。
 
+扩展也支持使用 A2UI v1.0 组合和更新界面，并允许 agent 在会话中创建 Web Component。使用 `list_a2ui_catalogs` 查看目录，`present_a2ui` 创建界面，`update_a2ui` 更新界面；`register_session_web_component` 可注册即时组件供 A2UI 的 `SessionWidget` 使用。注册内容会保存在 Pi 会话历史中；不要在组件源码中放入秘密。具体格式、限制与安全说明见 [A2UI surfaces](README.md#a2ui-surfaces)。
+
 `setup:pixel` 会显式下载 Pixel 体积不小的定制 Electron 运行时。本仓库的 pnpm 配置抑制了该依赖的 postinstall；其他包管理器或安装环境可能会自动执行上游 Pixel 的下载脚本。Pixel 固定为 0.3.7 版本，当前需要其定制版 Electron 45.4.1；普通 Electron 二进制无法替换。
 
 安装脚本使用上游的 SHA-256 校验。如果发布包下载受阻或过慢，可以从[官方发布页](https://github.com/zenbu-labs/terminal-browser/releases/tag/electron-v45.4.1)下载对应的官方 ZIP、`electron.d.ts` 与 `SHASUMS256.txt`，然后运行：
@@ -48,7 +50,7 @@ pnpm setup:pixel --from-dir /path/to/official-assets
 - **鼠标**：当 Pi 提供规范化鼠标事件时，终端单元格坐标会被映射为浏览器指针事件，包括点击/拖拽、滚轮与修饰键。Pixel 的图像在缩放过程中可能被裁切；在新帧到达前，坐标仍按原始图像比例换算。
 - **Escape** 把键盘焦点还给编辑器，组件收不到该按键。**Ctrl+Q**（或标题栏上的 `[Close]`）关闭当前获得焦点的卡片。
 - **重新打开**：点击已折叠的卡片/标题栏，或按 Ctrl+Alt+W 聚焦最新渲染的卡片 / 重新打开最近一张。
-- **回合边界**：输入 prompt、中断生成，或提交组件，都会关闭所有已渲染的卡片。
+- **回合边界**：输入 prompt、中断生成，或提交组件会关闭普通 Web Component 卡片；A2UI surface 会跨回合保留，直到被删除或会话变更。
 - **鼠标兼容性**：Pi 1.7 只在 **fullscreen** 模式下派发组件鼠标事件。在 `--tui-mode regular` 下请使用 Ctrl+Alt+W；该宿主模式没有组件命中测试，因此点击无法聚焦或重新打开卡片。扩展不会在 regular 模式下偷偷开启全局鼠标捕获。
 - **Counter**：Enter 增加最初获得焦点的按钮；Tab + Enter 提交。
 - **2048**：方向键移动，R 重开，Tab + Enter 触发 Finish & share。
@@ -56,6 +58,8 @@ pnpm setup:pixel --from-dir /path/to/official-assets
 Pixel 需要 Kitty Unicode 占位符；它不会把任意网页变成终端原生文本。浏览器中的文字仍然属于渲染图像的一部分，并保持完整图像分辨率——没有低分辨率的半块像素回退。Pi 1.7 需要 `--tui-mode fullscreen` 才能派发组件鼠标事件。
 
 ### 内联卡片生命周期
+
+以下说明针对 `present_web_component`；A2UI surface 的持久生命周期见 [A2UI surfaces](README.md#a2ui-surfaces)。
 
 卡片在关闭或提交后仍留在对话中。它被限制在 96 列、22 个图像行内（终端更矮时进一步缩小），从而让对话文字和编辑器保持正常布局。点击已展开的卡片会把键盘焦点交给它；在编辑器中打字不会把输入转发给浏览器。
 
@@ -69,7 +73,7 @@ Pixel 需要 Kitty Unicode 占位符；它不会把任意网页变成终端原�
 
 ## 工具
 
-扩展注册两个 `exposure: "model-only"` 工具。请直接调用它们，不要经由 codemode/嵌套工具执行：`present_web_component` 自己的工具行就是渲染出来的卡片。
+扩展注册七个 `exposure: "model-only"` 工具：`present_web_component`、`list_web_components`、`register_session_web_component`、`present_a2ui`、`update_a2ui`、`list_a2ui_catalogs` 和 `call_a2ui_renderer`。展示工具请直接调用，不要经由 codemode/嵌套工具执行：它们自己的工具行就是渲染出来的卡片。
 
 ### present_web_component
 

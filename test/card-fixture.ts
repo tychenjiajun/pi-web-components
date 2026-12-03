@@ -4,7 +4,7 @@ import type {InlineView} from "../src/cards.js";
 import type {ComponentEvent} from "../src/protocol.js";
 
 export class FakeView implements InlineView {
-  closed=false;focused=false;paused=false;count=0;restarts=0;
+  closed=false;focused=false;paused=false;count=0;restarts=0;messages:unknown[]=[];queryValue:unknown;
   constructor(readonly done:(event:ComponentEvent)=>void){}
   render(width:number):string[]{return ["view header","BROWSER SURFACE".slice(0,width),"browser footer"]}
   invalidate(){}
@@ -13,6 +13,9 @@ export class FakeView implements InlineView {
   async disposeAsync(){this.closed=true}
   handleInput(data:string){if(data==="\r")this.count++}
   handleMouse(_event:TuiMouseEvent){return {handled:true,focus:true}}
+  async sendA2ui(messages:unknown){this.messages.push(messages)}
+  async queryA2ui(){return this.queryValue}
+  message(value:unknown){this.done({status:"message",value:value as never})}
   submit(value:unknown){this.done({status:"submitted",value:value as never})}
   close(){this.done({status:"closed"})}
 }

@@ -11,6 +11,9 @@ import type {ComponentEvent} from "../src/protocol.js";
 import {ComponentView} from "../src/view.js";
 import {CardManager} from "../src/cards.js";
 import {composeComponentHtml,resolveComponent} from "../src/components.js";
+import {SessionComponents} from "../src/session-components.js";
+import {a2uiSnapshot, BASIC_CATALOG_ID, SESSION_CATALOG_ID} from "../src/a2ui/snapshot.js";
+import {a2uiRendererBundle} from "../src/a2ui/bundle.js";
 import {fixture} from "./card-fixture.js";
 
 const options={skip:pixelExecutable()?false:"Run pnpm setup:pixel to enable real Pixel tests",timeout:30_000};
@@ -21,10 +24,11 @@ function session(t:TestContext){
   const result=new Promise<ComponentEvent>((r,reject)=>{resolve=r;watchdog=setTimeout(()=>reject(new Error("Pixel did not submit")),20_000);watchdog.unref()});
   void result.catch(()=>{});
   const frames:PixelFrame[]=[];
+  const events:ComponentEvent[]=[];
   const layout:PixelLayout={cols:100,rows:32,cell:{widthPx:9,heightPx:18}};
-  const browser=new PixelBrowser({imageId:0x7e420001,layout:()=>layout,onFrame:frame=>frames.push(frame),onResult:r=>{clearTimeout(watchdog);resolve(r)}});
+  const browser=new PixelBrowser({imageId:0x7e420001,layout:()=>layout,onFrame:frame=>frames.push(frame),onResult:r=>{events.push(r);clearTimeout(watchdog);resolve(r)}});
   t.after(async()=>{clearTimeout(watchdog);await browser.close()});
-  return {browser,frames,result,layout};
+  return {browser,frames,result,layout,events};
 }
 async function submitted(result:Promise<ComponentEvent>):Promise<any>{
   const r=await result;assert.equal(r.status,"submitted",JSON.stringify(r));
@@ -47,6 +51,166 @@ test("Pixel counter handles rapid keys, live resize, retained state and structur
   assert.equal(s.frames.at(-1)!.width,684);assert.equal(s.frames.at(-1)!.height,432);
   await keys(s.browser,"Enter","Tab","Enter");
   assert.deepEqual(await submitted(s.result),{count:3});
+});
+
+test("A2UI v1 Basic Catalog renders Web Components and sends a bound action through Pixel",options,async t=>{
+  const presentation=a2uiSnapshot("A2UI",[{version:"1.0",createSurface:{surfaceId:"main",catalogId:BASIC_CATALOG_ID,components:[
+    {id:"root",component:"Column",children:["heading","button"]},
+    {id:"heading",component:"Text",text:{"@path":"/heading"}},
+    {id:"button",component:"Button",child:"label",action:{event:{name:"confirm",context:{heading:{"@path":"/heading"}}}}},
+    {id:"label",component:"Text",text:"Confirm"},
+  ],sendDataModel:true,dataModel:{heading:"Hello A2UI"}}}]);
+  const s=session(t);await s.browser.open(presentation.html,{width:900,height:576},await a2uiRendererBundle());
+  await s.browser.sendA2ui([{version:"1.0",updateDataModel:{surfaceId:"main",path:"/heading",value:"Updated"}}]);
+  assert.equal((await s.browser.queryA2ui() as any).surfaces.main.heading,"Updated");
+  await keys(s.browser,"Tab","Enter");
+  const event=await s.result;assert.equal(event.status,"message");
+  const result=event.status==="message" ? (event.value as any).message : undefined;
+  assert.equal(result.version,"1.0");assert.equal(result.action.name,"confirm");assert.equal(result.action.surfaceId,"main");
+  assert.deepEqual(result.action.context,{heading:"Updated"});
+  assert.equal((event.value as any).metadata.a2uiRendererDataModel.surfaces.main.heading,"Updated");
+  await s.browser.sendA2ui([{version:"1.0",updateDataModel:{surfaceId:"main",path:"/heading",value:"Again"}}]);
+  await keys(s.browser,"Enter");await until(()=>s.events.length>=2);
+  const second=s.events[1];assert.equal(second?.status,"message");assert.equal((second as any).value.message.action.context.heading,"Again");
+});
+
+test("A2UI list templates resolve relative bindings for each item",options,async t=>{
+  const presentation=a2uiSnapshot("List",[{version:"1.0",createSurface:{surfaceId:"list",catalogId:BASIC_CATALOG_ID,components:[
+    {id:"root",component:"Column",children:{path:"/people",componentId:"person"}},
+    {id:"person",component:"Button",child:"label",action:{event:{name:"select",context:{name:{"@path":"name"}}}}},
+    {id:"label",component:"Text",text:{"@path":"name"}},
+  ],dataModel:{people:[{name:"Ada"},{name:"Grace"}]}}}]);
+  const s=session(t);await s.browser.open(presentation.html,{width:900,height:576},await a2uiRendererBundle());
+  await keys(s.browser,"Tab","Tab","Enter");const event=await s.result;assert.equal(event.status,"message");
+  assert.equal((event.value as any).message.action.context.name,"Grace");
+});
+
+test("A2UI text input updates the local model and action context",options,async t=>{
+  const presentation=a2uiSnapshot("Form",[{version:"1.0",createSurface:{surfaceId:"form",catalogId:BASIC_CATALOG_ID,sendDataModel:true,components:[
+    {id:"root",component:"Column",children:["field","submit"]},
+    {id:"field",component:"TextField",label:"Name",value:{"@path":"/name"}},
+    {id:"submit",component:"Button",child:"label",action:{event:{name:"save",context:{name:{"@path":"/name"}}}}},
+    {id:"label",component:"Text",text:"Save"},
+  ],dataModel:{name:""}}}]);
+  const s=session(t);await s.browser.open(presentation.html,{width:900,height:576},await a2uiRendererBundle());
+  await keys(s.browser,"Tab");await s.browser.input({kind:"text",text:"Ada"});
+  assert.equal((await s.browser.queryA2ui() as any).surfaces.form.name,"Ada");
+  await keys(s.browser,"Tab","Enter");const event=await s.result;assert.equal(event.status,"message");
+  assert.equal((event.value as any).message.action.context.name,"Ada");
+});
+
+test("A2UI renderer function RPC returns a structured permission error",options,async t=>{
+  const presentation=a2uiSnapshot("RPC",[{version:"1.0",createSurface:{surfaceId:"rpc",catalogId:BASIC_CATALOG_ID,components:[{id:"root",component:"Text",text:"RPC"}]}}]);
+  const s=session(t);await s.browser.open(presentation.html,{width:900,height:576},await a2uiRendererBundle());
+  await s.browser.sendA2ui([{version:"1.0",callRendererFunction:{surfaceId:"rpc",functionCallId:"rpc1",callFunction:{"@call":"formatString",catalogId:BASIC_CATALOG_ID,args:{value:"hello"}}}}]);
+  const event=await s.result;assert.equal(event.status,"message");
+  const response=(event.value as any).message.rendererFunctionResponse;
+  assert.equal(response.functionCallId,"rpc1");assert.equal(response.error.code,"INVALID_FUNCTION_CALL");
+});
+
+test("A2UI agent function RPC sends a request and accepts its response",options,async t=>{
+  const presentation=a2uiSnapshot("Agent RPC",[{version:"1.0",createSurface:{surfaceId:"agentRpc",catalogId:BASIC_CATALOG_ID,components:[
+    {id:"root",component:"Button",child:"label",action:{functionCall:{"@call":"checkInventory",args:{sku:"ABC"}}}},
+    {id:"label",component:"Text",text:"Check"},
+  ]}}]);
+  const s=session(t);await s.browser.open(presentation.html,{width:900,height:576},await a2uiRendererBundle());
+  await keys(s.browser,"Tab","Enter");
+  const event=await s.result;assert.equal(event.status,"message");
+  const call=(event.value as any).message.callAgentFunction;
+  assert.equal(call.callFunction["@call"],"checkInventory");assert.equal(call.callFunction.args.sku,"ABC");
+  await s.browser.sendA2ui([{version:"1.0",agentFunctionResponse:{functionCallId:call.functionCallId,value:true}}]);
+});
+
+test("an A2UI surface renders a just-in-time session Web Component with bound state",options,async t=>{
+  const registry=new SessionComponents();
+  registry.register({name:"rating-widget",html:`<rating-widget></rating-widget><script>
+    customElements.define("rating-widget",class extends HTMLElement {
+      set model(value) { this.value=value; }
+      connectedCallback() {
+        const root=this.attachShadow({mode:"open"});
+        const button=document.createElement("button"); button.textContent="Rate";
+        button.addEventListener("click",()=>this.dispatchEvent(new CustomEvent("pi:submit",{detail:{score:(this.value?.score||0)+1},bubbles:true,composed:true})));
+        root.append(button);
+      }
+    });
+  </script>`});
+  const presentation=a2uiSnapshot("Custom",[{version:"1.0",createSurface:{surfaceId:"custom",catalogId:BASIC_CATALOG_ID,components:[
+    {id:"root",component:"SessionWidget","@catalogId":SESSION_CATALOG_ID,name:"rating-widget",model:{"@path":"/rating"},action:{event:{name:"rated",context:{value:{"@path":"/rating"}}}}},
+  ],dataModel:{rating:{score:4}}}}],registry);
+  const s=session(t);await s.browser.open(presentation.html,{width:900,height:576},await a2uiRendererBundle());
+  await keys(s.browser,"Tab","Enter");
+  const event=await s.result;assert.equal(event.status,"message");
+  const action=(event.value as any).message.action;
+  assert.equal(action.name,"rated");assert.deepEqual(action.context.value,{score:5});
+});
+
+test("session widget dataSchema blocks invalid A2UI submissions",options,async t=>{
+  const registry=new SessionComponents();
+  registry.register({name:"validated-widget",dataSchema:{required:["score"],properties:{score:{type:"number"}}},html:`<script>
+    customElements.define("validated-widget",class extends HTMLElement {
+      connectedCallback(){const root=this.attachShadow({mode:"open"});root.innerHTML='<button>Invalid</button><button>Valid</button>';
+        const buttons=root.querySelectorAll('button');
+        buttons[0].onclick=()=>this.dispatchEvent(new CustomEvent('pi:submit',{detail:{score:'bad'},bubbles:true,composed:true}));
+        buttons[1].onclick=()=>this.dispatchEvent(new CustomEvent('pi:submit',{detail:{score:5},bubbles:true,composed:true}));
+      }
+    });
+  </script>`});
+  const presentation=a2uiSnapshot("Validate",[{version:"1.0",createSurface:{surfaceId:"validate",catalogId:BASIC_CATALOG_ID,components:[
+    {id:"root",component:"SessionWidget","@catalogId":SESSION_CATALOG_ID,name:"validated-widget",model:{"@path":"/rating"},action:{event:{name:"submit",context:{rating:{"@path":"/rating"}}}}},
+  ],dataModel:{rating:{score:1}}}}],registry);
+  const s=session(t);await s.browser.open(presentation.html,{width:900,height:576},await a2uiRendererBundle());
+  await keys(s.browser,"Tab","Enter");await delay(150);assert.equal(s.events.length,0);
+  await keys(s.browser,"Tab","Enter");const event=await s.result;assert.equal(event.status,"message");
+  assert.deepEqual((event.value as any).message.action.context.rating,{score:5});
+});
+
+test("the shipped A2UI rating example updates local state before submission",options,async t=>{
+  const registry=new SessionComponents();
+  registry.register({name:"rating-widget",html:await readFile(new URL("../examples/a2ui-rating-widget.html",import.meta.url),"utf8")});
+  const messages=JSON.parse(await readFile(new URL("../examples/a2ui-rating-surface.json",import.meta.url),"utf8"));
+  const presentation=a2uiSnapshot("Rating",messages,registry);
+  const s=session(t);await s.browser.open(presentation.html,{width:900,height:576},await a2uiRendererBundle());
+  await keys(s.browser,"Tab","Tab","Enter","Tab","Enter");
+  const event=await s.result;assert.equal(event.status,"message");
+  const action=(event.value as any).message.action;
+  assert.equal(action.name,"rating_submitted");assert.deepEqual(action.context.rating,{score:5});
+});
+
+test("an existing A2UI surface installs and uses a newly registered Web Component",options,async t=>{
+  const registry=new SessionComponents();
+  registry.register({name:"late-widget",html:`<script>
+    customElements.define("late-widget",class extends HTMLElement {
+      set model(value){this.value=value}
+      connectedCallback(){const root=this.attachShadow({mode:"open"});const button=document.createElement("button");button.textContent="Share";
+        button.addEventListener("click",()=>this.dispatchEvent(new CustomEvent("pi:submit",{detail:{count:9},bubbles:true,composed:true})));root.append(button)}
+    });
+  </script>`});
+  const presentation=a2uiSnapshot("Dynamic",[{version:"1.0",createSurface:{surfaceId:"dynamic",catalogId:BASIC_CATALOG_ID,components:[{id:"root",component:"Text",text:"Loading"}],dataModel:{widget:{count:0}}}}]);
+  const s=session(t);await s.browser.open(presentation.html,{width:900,height:576},await a2uiRendererBundle());
+  await s.browser.sendA2ui([{version:"1.0",updateComponents:{surfaceId:"dynamic",components:[
+    {id:"root",component:"SessionWidget","@catalogId":SESSION_CATALOG_ID,name:"late-widget",model:{"@path":"/widget"},action:{event:{name:"shared",context:{value:{"@path":"/widget"}}}}},
+  ]}}],[registry.source("late-widget")]);
+  await delay(150);await keys(s.browser,"Tab","Enter");
+  const event=await s.result;assert.equal(event.status,"message");
+  assert.equal((event.value as any).message.action.name,"shared");assert.deepEqual((event.value as any).message.action.context.value,{count:9});
+});
+
+test("a just-in-time session component renders and submits through Pixel",options,async t=>{
+  const registry=new SessionComponents();
+  registry.register({name:"jit-counter",html:`<jit-counter></jit-counter><script>
+    customElements.define("jit-counter",class extends HTMLElement {
+      connectedCallback() {
+        const root=this.attachShadow({mode:"open"});
+        const button=document.createElement("button");button.textContent="Share";
+        button.addEventListener("click",()=>this.dispatchEvent(new CustomEvent("pi:submit",{detail:window.pi.model,bubbles:true,composed:true})));
+        root.append(button);button.focus();
+      }
+    });
+  </script>`});
+  const s=session(t);
+  await s.browser.open(registry.prepare("jit-counter",{count:7}).html,{width:900,height:576});
+  await keys(s.browser,"Enter");
+  assert.deepEqual(await submitted(s.result),{count:7});
 });
 
 test("selection demo runs unchanged in the Pixel guest",options,async t=>{
@@ -157,6 +321,27 @@ test("real Pixel inline card closes, click-reopens and submits its retained DOM 
   await until(()=>later.length===1);
   assert.deepEqual(later,[{status:"submitted",value:{count:3}}]);
   assert.equal(card.open,false);
+});
+
+test("real Pi card keeps an A2UI surface alive across actions and updates",options,async t=>{
+  const old=getCapabilities();setCapabilities({images:"kitty",trueColor:true,hyperlinks:false});
+  const f=fixture();const messages:any[]=[];
+  const manager=new CardManager({onSubmission:()=>{},onMessage:(_card,value)=>messages.push(value)});
+  t.after(async()=>{await manager.dispose();setCapabilities(old)});
+  const presentation=a2uiSnapshot("Live",[{version:"1.0",createSurface:{surfaceId:"live",catalogId:BASIC_CATALOG_ID,components:[
+    {id:"root",component:"Button",child:"label",action:{event:{name:"submit",context:{value:{"@path":"/value"}}}}},
+    {id:"label",component:"Text",text:"Send"},
+  ],dataModel:{value:1}}}]);
+  assert.deepEqual(await manager.present(f.ctx,"live-card",presentation),{status:"displayed"});
+  const card=manager.card("live-card");
+  await manager.sendA2ui("live-card",[{version:"1.0",updateDataModel:{surfaceId:"live",path:"/value",value:0}}]);
+  await until(()=>card.render(96).some(line=>line.includes("\u{10EEEE}")));
+  card.handleInput("\t");card.handleInput("\r");await until(()=>messages.length===1);
+  assert.equal(messages[0].message.action.context.value,0);assert.equal(card.open,true);
+  manager.closeAll(true);assert.equal(card.open,true);
+  await manager.sendA2ui("live-card",[{version:"1.0",updateDataModel:{surfaceId:"live",path:"/value",value:2}}]);
+  card.handleInput("\r");await until(()=>messages.length===2);
+  assert.equal(messages[1].message.action.context.value,2);assert.equal(card.open,true);
 });
 
 test("Pi Pixel view emits replayable placeholders and completes without screenshot polling",options,async t=>{

@@ -1,3 +1,8 @@
+A2UI rendering uses @a2ui/web_core, @a2ui/lit and @a2ui/markdown-it,
+licensed under Apache-2.0 by their respective authors:
+https://github.com/a2ui-project/a2ui
+The packages and their transitive dependencies retain their own license notices.
+
 The Kitty Unicode placeholder coordinate table in src/pixel/graphics.ts is adapted
 from the terminal-browser embedded example, licensed below:
 https://github.com/zenbu-labs/terminal-browser/blob/48ee6cb992483b1c8f71fbcc9dd15238d316a551/examples/embedded/src/host.ts

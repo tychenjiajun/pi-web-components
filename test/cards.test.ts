@@ -81,7 +81,7 @@ test("closing one card manually keeps live state; clicking reopens it, and it ca
   assert.equal(card.open,false);assert.equal(f.views[0]!.paused,true);
   assert.ok(card.render(96)[0]!.includes("[Reopen]"));
   card.handleMouse(f.mouse(2,0));
-  assert.equal(card.open,true);assert.equal(f.views.length,1);assert.equal(f.views[0]!.count,2);
+  assert.equal(card.open,true);assert.equal(f.views.length,1);assert.equal(f.views[0]!.count,2);assert.equal(f.focus,card);
   card.handleInput("\r");assert.equal(f.views[0]!.count,3);
   f.views[0]!.submit({count:3});await delay(0);
   assert.deepEqual(submitted,[{count:3}]);

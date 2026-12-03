@@ -7,6 +7,6 @@ if (process.isMainFrame) {
     if (!frame || event.source !== frame.contentWindow) return;
     const message = event.data;
     if (!message || typeof message !== "object") return;
-    if (message.kind === "submit" || message.kind === "error") ipcRenderer.send("pi-web-component", message);
+    if (message.kind === "submit" || message.kind === "error" || message.kind === "a2ui" || message.kind === "a2ui-ack") ipcRenderer.send("pi-web-component", message);
   });
 }

@@ -31,13 +31,19 @@ function extension() {
 const args={title:"Question",html:"<question-demo></question-demo>"};
 const text=(output:{content:{text:string}[]})=>JSON.parse(output.content[0]!.text);
 
-test("extension registers two model-only inline tools, renderers, commands and turn handlers",()=>{
-  const e=extension();assert.equal(e.tools.length,2);
+test("extension registers model-only inline tools, renderers, commands and turn handlers",()=>{
+  const e=extension();assert.equal(e.tools.length,7);
   assert.equal(e.tool.name,"present_web_component");assert.equal(e.listTool.name,"list_web_components");
+  assert.equal(e.tools[2].name,"register_session_web_component");assert.equal(e.tools[2].exposure,"model-only");
+  assert.equal(e.tools[3].name,"present_a2ui");assert.equal(e.tools[3].exposure,"model-only");
+  assert.equal(e.tools[4].name,"update_a2ui");assert.equal(e.tools[4].exposure,"model-only");
+  assert.equal(e.tools[5].name,"list_a2ui_catalogs");assert.equal(e.tools[5].exposure,"model-only");
+  assert.equal(e.tools[6].name,"call_a2ui_renderer");assert.equal(e.tools[6].exposure,"model-only");
   assert.equal(e.tool.exposure,"model-only");assert.equal(e.tool.renderShell,"self");
   assert.ok(e.entries.has("web-component-card"));assert.ok(e.messages.has("web-component-response"));
   assert.ok(e.shortcuts.has("ctrl+alt+w"));
   assert.ok(e.commands.has("web-component"));assert.ok(e.commands.has("web-components"));
+  assert.ok(e.commands.has("a2ui-surfaces"));assert.ok(e.commands.has("a2ui-close"));
   assert.ok(e.events.has("input"));assert.ok(e.events.has("before_agent_start"));
   assert.ok(e.events.has("agent_settled"));assert.ok(e.events.has("session_shutdown"));
   assert.deepEqual(Object.keys(e.tool.parameters.properties).sort(),["component","data","html","title"]);
@@ -45,6 +51,169 @@ test("extension registers two model-only inline tools, renderers, commands and t
 for(const mode of ["rpc","json","print"])test("non-TUI "+mode+" returns a clear error",async()=>{
   const e=extension();const output=await e.tool.execute("id",args,undefined,undefined,{mode});
   assert.equal(output.isError,true);assert.match(text(output).message,/interactive terminal mode/);
+});
+test("invalid A2UI components cannot be opened from their tool row",async()=>{
+  const e=extension();
+  const args={title:"Invalid",messages:[{version:"1.0",createSurface:{surfaceId:"bad",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Button"}]}}]};
+  const card=e.tools[3].renderCall(args,e.theme,e.context("bad",args));
+  const result=await e.tools[3].execute("bad",args,undefined,undefined,e.ctx);
+  assert.equal(result.isError,true);e.tools[3].renderResult(result,{},e.theme,e.context("bad",args));
+  assert.equal(card.presentation,undefined);assert.equal(e.views.length,0);
+});
+test("A2UI capabilities expose the Basic and session catalog definitions",async()=>{
+  const e=extension();
+  const result=await e.tools[5].execute("catalogs",{includeSchemas:true});
+  const data=text(result);assert.deepEqual(data.a2uiRendererCapabilities["1.0"].supportedCatalogIds,["https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","urn:pi:a2ui:session-components:v1"]);
+  assert.ok(data.basic.schema.components.Text);assert.ok(data.a2uiRendererCapabilities["1.0"].inlineCatalogs[0].components.SessionWidget);
+});
+test("A2UI snapshot presents a card and returns a standard action envelope",async()=>{
+  const e=extension();
+  const messages=[{version:"1.0",createSurface:{surfaceId:"test",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:"Hello"}]}}];
+  const output=await e.tools[3].execute("surface",{title:"Test",messages},undefined,undefined,e.ctx);
+  assert.equal(output.isError,false);assert.equal(output.details.resolved.renderer,"a2ui-v1");assert.equal(e.views.length,1);
+  const action={version:"1.0",action:{name:"confirm",surfaceId:"test",sourceComponentId:"button",timestamp:"2026-01-01T00:00:00Z",context:{}}};
+  e.views[0].message({message:action});await delay(0);
+  assert.equal(e.sent[0].message.customType,"a2ui-response");assert.deepEqual(JSON.parse(e.sent[0].message.content),action);
+  assert.equal(e.sent[0].options.triggerTurn,true);assert.equal(e.views[0].closed,false);
+  await e.events.get("before_agent_start")();assert.equal(e.views[0].closed,false);
+  const update={version:"1.0",updateDataModel:{surfaceId:"test",path:"/x",value:2}};
+  const result=await e.tools[4].execute("update",{surfaceId:"test",messages:[update]});
+  assert.equal(result.isError,undefined);assert.deepEqual(e.views[0].messages,[[update]]);
+  const remove=await e.tools[4].execute("delete",{surfaceId:"test",messages:[{version:"1.0",deleteSurface:{surfaceId:"test"}}]});
+  assert.equal(remove.isError,undefined);assert.equal(e.views[0].closed,true);
+  await e.events.get("session_shutdown")();
+});
+test("A2UI surfaces mount during the agent turn and can update independently",async()=>{
+  const e=extension(),ctx={...e.ctx,isIdle:()=>false};
+  const make=(surfaceId:string)=>[{version:"1.0",createSurface:{surfaceId,catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:{"@path":"/value"}}],dataModel:{value:0}}}];
+  await e.tools[3].execute("first",{title:"First",messages:make("first")},undefined,undefined,ctx);
+  await e.tools[3].execute("second",{title:"Second",messages:make("second")},undefined,undefined,ctx);
+  assert.equal(e.views.length,2);assert.equal(e.views[0].paused,true);
+  const update=await e.tools[4].execute("update",{surfaceId:"first",messages:[{version:"1.0",updateDataModel:{surfaceId:"first",path:"/value",value:4}}]});
+  assert.equal(update.isError,undefined);assert.equal(e.views[0].messages.length,1);
+  const card=e.tools[3].renderCall({title:"First",messages:make("first")},e.theme,e.context("first",{}));
+  assert.match(card.presentation.html,/"value":4/);
+  card.handleMouse(e.mouse(1,0));assert.equal(e.views.length,2);assert.equal(e.views[0].paused,false);
+  await e.events.get("session_shutdown")();
+});
+test("concurrent creates cannot reuse a live A2UI surface ID",async()=>{
+  const e=extension();
+  const messages=[{version:"1.0",createSurface:{surfaceId:"same",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:"Hi"}]}}];
+  const results=await Promise.all([e.tools[3].execute("one",{title:"One",messages},undefined,undefined,e.ctx),e.tools[3].execute("two",{title:"Two",messages},undefined,undefined,e.ctx)]);
+  assert.equal(results.filter(result=>result.isError).length,1);assert.equal(e.views.length,1);
+  assert.equal(results.find(result=>result.isError).details.code,"INTEGRITY_ERROR");
+  await e.events.get("session_shutdown")();
+});
+test("the user can permanently dismiss an A2UI surface",async()=>{
+  const e=extension();
+  const messages=[{version:"1.0",createSurface:{surfaceId:"dismiss",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:"Hi"}]}}];
+  const created=await e.tools[3].execute("card",{title:"Dismiss",messages},undefined,undefined,e.ctx);
+  await e.commands.get("a2ui-close").handler("dismiss",e.ctx);
+  assert.equal(e.views[0].closed,true);assert.equal(e.appended[0].name,"a2ui-surface-dismissed");
+  assert.equal(e.sent[0].message.customType,"a2ui-surface-dismissed");assert.equal(e.sent[0].options.triggerTurn,false);
+  const missing=await e.tools[4].execute("update",{surfaceId:"dismiss",messages:[{version:"1.0",updateDataModel:{surfaceId:"dismiss",value:{}}}]});
+  assert.equal(missing.details.code,"UNKNOWN_SURFACE");
+  const branch=[{type:"message",message:{role:"toolResult",toolName:"present_a2ui",details:created.details}},{type:"custom",customType:"a2ui-surface-dismissed",data:e.appended[0].data}];
+  const fresh=extension(),ctx={...fresh.ctx,sessionManager:{getBranch:()=>branch}};await fresh.events.get("session_start")({},ctx);
+  const card=fresh.tools[3].renderCall({title:"Dismiss",messages},fresh.theme,fresh.context("card",{}));
+  assert.equal(card.presentation,undefined);assert.equal(card.result.status,"error");
+  await e.events.get("session_shutdown")();await fresh.events.get("session_shutdown")();
+});
+test("concurrent A2UI updates are serialized and retained in the snapshot",async()=>{
+  const e=extension();
+  const create={version:"1.0",createSurface:{surfaceId:"ordered",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:"x"}],dataModel:{a:0,b:0}}};
+  await e.tools[3].execute("surface",{title:"Ordered",messages:[create]},undefined,undefined,e.ctx);
+  const a={version:"1.0",updateDataModel:{surfaceId:"ordered",path:"/a",value:1}};
+  const b={version:"1.0",updateDataModel:{surfaceId:"ordered",path:"/b",value:2}};
+  const [first,second]=await Promise.all([e.tools[4].execute("a",{surfaceId:"ordered",messages:[a]}),e.tools[4].execute("b",{surfaceId:"ordered",messages:[b]})]);
+  assert.equal(first.isError,undefined);assert.equal(second.isError,undefined);assert.deepEqual(e.views[0].messages,[[a],[b]]);
+  assert.deepEqual(second.details.snapshot[0].createSurface.dataModel,{a:1,b:2});
+  await e.events.get("session_shutdown")();
+});
+test("A2UI outbound messages are validated and state sharing is opt-in",async()=>{
+  const e=extension();
+  const base={version:"1.0",createSurface:{surfaceId:"privacy",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:"Hi"}],dataModel:{secret:"original"}}};
+  await e.tools[3].execute("card",{title:"Privacy",messages:[base]},undefined,undefined,e.ctx);
+  const action={version:"1.0",action:{name:"submit",surfaceId:"privacy",sourceComponentId:"root",timestamp:"2026-01-01T00:00:00Z",context:{}}};
+  const metadata={a2uiRendererDataModel:{version:"1.0",surfaces:{privacy:{secret:"changed"}}}};
+  e.views[0].message({message:action,metadata});await delay(0);
+  assert.deepEqual(JSON.parse(e.sent[0].message.content),action);assert.equal(e.sent[0].message.details.snapshot,undefined);
+  e.views[0].message({message:{version:"1.0",action:{name:"bad"}}});await delay(0);
+  assert.equal(e.sent.length,1,"invalid outgoing envelopes are discarded");
+  e.views[0].message({message:{...action,action:{...action.action,surfaceId:"another"}}});await delay(0);
+  assert.equal(e.sent.length,1,"a surface cannot emit an action for another surface");
+  await e.events.get("session_shutdown")();
+});
+test("opt-in A2UI data model metadata is persisted for restoration",async()=>{
+  const e=extension();
+  const create={version:"1.0",createSurface:{surfaceId:"sharing",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",sendDataModel:true,components:[{id:"root",component:"Text",text:{"@path":"/value"}}],dataModel:{value:"before"}}};
+  const created=await e.tools[3].execute("card",{title:"Sharing",messages:[create]},undefined,undefined,e.ctx);
+  const action={version:"1.0",action:{name:"submit",surfaceId:"sharing",sourceComponentId:"root",timestamp:"2026-01-01T00:00:00Z",context:{}}};
+  const metadata={a2uiRendererDataModel:{version:"1.0",surfaces:{sharing:{value:"after"},another:{secret:"no"}}}};
+  e.views[0].message({message:action,metadata});await delay(0);
+  const detail=e.sent[0].message.details;assert.equal(detail.snapshot[0].createSurface.dataModel.value,"after");
+  assert.equal(JSON.parse(e.sent[0].message.content).metadata.a2uiRendererDataModel.surfaces.another,undefined);
+  e.views[0].queryValue={version:"1.0",surfaces:{sharing:{value:"typed"},another:{secret:"no"}}};
+  const context=await e.events.get("before_agent_start")({messageType:"user"},e.ctx);
+  assert.equal(JSON.parse(context.message.content).a2uiRendererDataModel.surfaces.sharing.value,"typed");
+  assert.equal(JSON.parse(context.message.content).a2uiRendererDataModel.surfaces.another,undefined);
+  const branch=[{type:"message",message:{role:"toolResult",toolName:"present_a2ui",details:created.details}},{type:"custom_message",customType:"a2ui-response",details:detail}];
+  const fresh=extension(),ctx={...fresh.ctx,sessionManager:{getBranch:()=>branch}};await fresh.events.get("session_start")({},ctx);
+  const card=fresh.tools[3].renderCall({title:"Sharing",messages:[create]},fresh.theme,fresh.context("card",{}));
+  assert.match(card.presentation.html,/after/);assert.equal(fresh.views.length,0);
+  await e.events.get("session_shutdown")();await fresh.events.get("session_shutdown")();
+});
+test("A2UI surface state restores from branch history without launching a browser",async()=>{
+  const e=extension();
+  const messages=[{version:"1.0",createSurface:{surfaceId:"resume",catalogId:"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",components:[{id:"root",component:"Text",text:{"@path":"/heading"}}],dataModel:{heading:"initial"}}}];
+  const created=await e.tools[3].execute("surface",{title:"Resume",messages},undefined,undefined,e.ctx);
+  const updated=await e.tools[4].execute("update",{surfaceId:"resume",messages:[{version:"1.0",updateDataModel:{surfaceId:"resume",path:"/heading",value:"updated"}}]});
+  assert.equal(updated.isError,undefined);
+  const branch=[{type:"message",message:{role:"toolResult",toolName:"present_a2ui",details:created.details}},
+    {type:"message",message:{role:"toolResult",toolName:"update_a2ui",details:updated.details}}];
+  const fresh=extension(), ctx={...fresh.ctx,sessionManager:{getBranch:()=>branch}};
+  await fresh.events.get("session_start")({},ctx);assert.equal(fresh.views.length,0);
+  const card=fresh.tools[3].renderCall({title:"Resume",messages},fresh.theme,fresh.context("surface",{title:"Resume",messages}));
+  assert.match(card.presentation.html,/updated/);
+  fresh.tools[3].renderResult({details:created.details},{},fresh.theme,fresh.context("surface",{title:"Resume",messages}));
+  assert.match(card.presentation.html,/updated/,"old tool result must not replace restored state");
+  const later=await fresh.tools[4].execute("next",{surfaceId:"resume",messages:[{version:"1.0",updateDataModel:{surfaceId:"resume",path:"/heading",value:"later"}}]});
+  assert.equal(later.isError,undefined);assert.match(card.presentation.html,/later/);assert.equal(fresh.views.length,0);
+  await e.events.get("session_shutdown")();await fresh.events.get("session_shutdown")();
+});
+test("register, discover and present an ephemeral session component",async()=>{
+  const e=extension();
+  const html='<session-card></session-card><script>customElements.define("session-card", class extends HTMLElement {});</script>';
+  const registerArgs={name:"session-card",html,description:"Session card",dataSchema:{type:"object",required:["score"],properties:{score:{type:"number"}}}};
+  const registration=await e.tools[2].execute("register",registerArgs,undefined,undefined,e.ctx);
+  assert.equal(registration.isError,undefined);assert.deepEqual(text(registration),{status:"registered",name:"session:session-card"});
+  const listing=await e.listTool.execute("list",{},undefined,undefined,e.ctx);
+  assert.match(listing.content[0].text,/session:session-card/);
+  const invalid=await e.tool.execute("invalid",{component:"session:session-card",data:{score:"bad"}},undefined,undefined,e.ctx);
+  assert.equal(invalid.isError,true);assert.equal(text(invalid).code,"INVALID_DATA");assert.equal(e.views.length,0);
+  const rendered=await e.tool.execute("card",{component:"session:session-card",data:{score:4}},undefined,undefined,e.ctx);
+  assert.equal(rendered.isError,false);assert.equal(rendered.details.component.source,"session");
+  assert.match(rendered.details.resolved.html,/session-card/);assert.match(rendered.details.resolved.html,/"score":4/);
+  await e.events.get("session_tree")({},e.ctx);
+  const missing=await e.tool.execute("missing",{component:"session:session-card"},undefined,undefined,e.ctx);
+  assert.equal(text(missing).code,"UNKNOWN_COMPONENT");
+  await e.events.get("session_shutdown")();
+});
+test("session registrations restore from the active branch without executing code",async()=>{
+  const original=extension();
+  const html='<restore-card></restore-card><script>customElements.define("restore-card",class extends HTMLElement{});</script>';
+  const result=await original.tools[2].execute("registration",{name:"restore-card",html},undefined,undefined,original.ctx);
+  let branch=[{type:"message",message:{role:"toolResult",toolName:"register_session_web_component",details:result.details}}];
+  const restored=extension();const ctx={...restored.ctx,sessionManager:{getBranch:()=>branch}};
+  await restored.events.get("session_start")({},ctx);
+  assert.equal(restored.views.length,0,"restoration does not run component code");
+  assert.match((await restored.listTool.execute("list",{},undefined,undefined,ctx)).content[0].text,/session:restore-card/);
+  const presented=await restored.tool.execute("show",{component:"session:restore-card"},undefined,undefined,ctx);
+  assert.equal(presented.isError,false);assert.equal(restored.views.length,1);
+  branch=[];await restored.events.get("session_tree")({},ctx);
+  const missing=await restored.tool.execute("missing",{component:"session:restore-card"},undefined,undefined,ctx);
+  assert.equal(text(missing).code,"UNKNOWN_COMPONENT");
+  await restored.events.get("session_shutdown")();
 });
 test("invalid inputs never create a browser",async()=>{
   const e=extension();

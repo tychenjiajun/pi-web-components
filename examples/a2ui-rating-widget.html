@@ -1,0 +1,47 @@
+<rating-widget></rating-widget>
+<script>
+  class RatingWidget extends HTMLElement {
+    constructor() {
+      super();
+      this.value = { score: 0 };
+      this.attachShadow({ mode: "open" });
+    }
+    set model(value) {
+      this.value = value && typeof value === "object" ? value : { score: 0 };
+      this.draw();
+    }
+    connectedCallback() {
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { display: block; font: 18px system-ui; color: #edf2ff; }
+          .row { display: flex; align-items: center; gap: 12px; }
+          button { padding: 8px 14px; font: inherit; cursor: pointer; }
+          output { min-width: 3ch; text-align: center; }
+        </style>
+        <div class="row">
+          <button type="button" data-action="minus" aria-label="Decrease rating">−</button>
+          <output aria-live="polite"></output>
+          <button type="button" data-action="plus" aria-label="Increase rating">+</button>
+          <button type="button" data-action="submit">Share rating</button>
+        </div>`;
+      this.shadowRoot.addEventListener("click", event => {
+        const action = event.target?.dataset?.action;
+        if (!action) return;
+        if (action === "submit") {
+          this.dispatchEvent(new CustomEvent("pi:submit", { detail: this.value, bubbles: true, composed: true }));
+          return;
+        }
+        const current = Number.isFinite(this.value.score) ? this.value.score : 0;
+        this.value = { ...this.value, score: Math.max(0, Math.min(5, current + (action === "plus" ? 1 : -1))) };
+        this.draw();
+        this.dispatchEvent(new CustomEvent("pi:update", { detail: this.value, bubbles: true, composed: true }));
+      });
+      this.draw();
+    }
+    draw() {
+      const output = this.shadowRoot?.querySelector("output");
+      if (output) output.textContent = String(Number.isFinite(this.value.score) ? this.value.score : 0);
+    }
+  }
+  customElements.define("rating-widget", RatingWidget);
+</script>

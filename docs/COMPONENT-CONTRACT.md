@@ -17,6 +17,7 @@ reject components that violate the rules marked **MUST**.
 | Global | `~/.pi/web-components/<name>/` | Reusable across every project (override the root with `PI_WEB_COMPONENTS_HOME`). |
 | Project | `<project>/.pi/web-components/<name>/` | Committed with the repository and shared with the team. Found in the working directory and every ancestor, nearest first. |
 | Ad hoc | any directory or `.html` file | `/tmp/experiments/chart/`, `./scratch.html`. Never discovered by name. |
+| Session | active Pi session branch | Registered with `register_session_web_component` and resolved explicitly as `session:<name>`. Reconstructed from successful tool results on resume, fork or tree navigation without executing code. Source is saved in Pi session history. |
 
 Resolution order for a bare name is **project ancestors (nearest first) → global**.
 A nearer registry shadows a farther one with the same name. Single HTML files may
@@ -25,7 +26,11 @@ component without `meta.json`.
 
 Names **MUST** match `^[a-z][a-z0-9-]{0,63}$` and **MUST** equal the directory
 name. Explicit references are accepted too: `project:name`, `global:name`,
-`path:./dir`.
+`path:./dir`, and `session:name`. Session names additionally contain a hyphen and
+must match the single custom element defined in their self-contained HTML. Session
+registrations cannot be overwritten; use a new name. The registry holds at most
+32 components and 2 MiB of component HTML per live session. Unlike filesystem
+components, session components do not automatically bundle dependencies.
 
 ```text
 rating-form/
@@ -49,7 +54,7 @@ Everything except `description` is optional. Unknown keys are ignored.
 | `uses` | string[], ≤16 | `[]` | Extra dependencies the markup does not name — e.g. a tag built from data. Nested custom elements resolve automatically; see §5. |
 | `autoUses` | boolean | `true` | When `false`, only `uses` is bundled and undeclared custom elements are left alone. |
 | `defaultData` | JSON | `null` | Model used when the caller passes no `data`. |
-| `dataSchema` | JSON Schema object | — | Documented to the model; `required` and top-level `properties[].type` are checked shallowly before rendering. |
+| `dataSchema` | JSON Schema object | — | Documented to the model; root `type`, `required` and top-level `properties[].type` are checked shallowly before rendering. |
 | `a11y` | string, ≤500 chars | — | Human-readable text alternative for the rendered surface. |
 | `version` | number | — | Authoring convenience; not used for resolution. |
 
@@ -107,14 +112,14 @@ Before any component script runs, the renderer defines a frozen global:
 ```ts
 window.pi = {
   component: string,          // resolved component name ("inline" for ad-hoc HTML)
-  source: "project" | "global" | "path" | "inline",
+  source: "project" | "global" | "path" | "inline" | "session",
   title: string,              // card title
   model: unknown,             // the data model (after defaultData)
   meta: { ... } | null,       // the parsed meta.json, for ad-hoc HTML: null
 };
 ```
 
-When the document finishes parsing, the renderer dispatches one `pi:data` event on
+For `present_web_component`, when the document finishes parsing, the renderer dispatches one `pi:data` event on
 `document` with `detail === window.pi.model` (bubbles, so `window` listeners see
 it too). Components may read `window.pi.model` synchronously in the constructor or
 `connectedCallback`; there is no stream of later updates — presenting again creates
@@ -136,7 +141,9 @@ message; the tool call already returned `displayed` long before. Payload rules: 
 nesting. If the card was closed or the tool already returned, the submission is
 delivered to the agent as a `web-component-response` follow-up instead.
 
-Also reserved: the `pi:` event prefix. Do not invent new `pi:*` events; future
+For A2UI, a session component can instead be rendered as `SessionWidget` from `urn:pi:a2ui:session-components:v1`. It receives resolved data in its `.model` property (not `window.pi.model`). Emit `pi:update` with JSON detail to update a bound model locally, or `pi:submit` to update it and invoke the widget's declared A2UI action. Both events need `bubbles: true` and `composed: true`. A supplied `dataSchema` is checked shallowly for its root type, required fields and top-level property types; invalid submissions do not dispatch the action. Bind `model` to a writable `@path` and reference that path in the action context to send the submitted value. The wrapper stops these events from reaching the standalone submit bridge.
+
+Also reserved: the `pi:` event prefix. Do not invent other `pi:*` events; future
 versions may claim them.
 
 ## 5. Composition: several components in one card

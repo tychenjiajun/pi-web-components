@@ -44,13 +44,14 @@ export class PixelBrowser {
   private closed=false;
   private closing?:Promise<void>;
   private finished=false;
+  private a2uiEnabled=false;
   private viewport:Viewport={width:800,height:480};
   private diagnostics="";
   private channel=randomUUID();
   private pendingReject?: (error:Error)=>void;
   private startup?:Promise<void>;
   private inputId=0;
-  private pendingInputs=new Map<number,{resolve:()=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
+  private pendingInputs=new Map<number,{resolve:(value?:unknown)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
   constructor(private readonly options:PixelOptions){}
 
   private complete(event:ComponentEvent):void {
@@ -65,12 +66,13 @@ export class PixelBrowser {
   private send(message:Record<string,unknown>):void{
     if(this.socket&&!this.socket.destroyed&&!this.closed)this.socket.write(JSON.stringify(message)+"\n");
   }
-  async open(html:string,viewport:Viewport):Promise<void>{
+  async open(html:string,viewport:Viewport,trustedBootstrap?:string):Promise<void>{
     if(this.startup||this.closed)throw new Error("Pixel session is already started or closed.");
-    this.startup=this.start(html,viewport);
+    this.a2uiEnabled=!!trustedBootstrap;
+    this.startup=this.start(html,viewport,trustedBootstrap);
     return this.startup;
   }
-  private async start(html:string,viewport:Viewport):Promise<void>{
+  private async start(html:string,viewport:Viewport,trustedBootstrap?:string):Promise<void>{
     const executable=pixelExecutable();
     if(!executable)throw new Error("Pixel Electron runtime not found. Run 'pnpm setup:pixel' in pi-web-components.");
     this.viewport={...viewport};
@@ -147,17 +149,18 @@ export class PixelBrowser {
           const message=JSON.parse(line);
           if(message.channel!==this.channel)continue;
           if(message.type==="ready"){ready=true;maybeReady()}
-          else if(message.type==="input-ack"){
+          else if(message.type==="input-ack"||(this.a2uiEnabled&&message.type==="a2ui-ack")){
             const input=this.pendingInputs.get(message.id);
-            if(input){clearTimeout(input.timer);this.pendingInputs.delete(message.id);input.resolve()}
+            if(input){clearTimeout(input.timer);this.pendingInputs.delete(message.id);if(message.error)input.reject(new Error(errorMessage(message.error)));else input.resolve(message.data)}
           }
-          else if(message.type==="submit")this.complete({status:"submitted",value:parseSubmission(message.payload)});
+          else if(this.a2uiEnabled&&message.type==="a2ui")this.options.onResult({status:"message",value:parseSubmission(message.payload)});
+          else if(!this.a2uiEnabled&&message.type==="submit")this.complete({status:"submitted",value:parseSubmission(message.payload)});
           else if(message.type==="error")this.fail(new Error(errorMessage(message.message)));
         }catch(error){if(line.startsWith('{"channel":'))this.fail(error)}
       }
     });
     this.child.stdin!.on("error",()=>{});
-    this.child.stdin!.write(JSON.stringify({channel:this.channel,document:buildAppDocument(html,this.channel)})+"\n");
+    this.child.stdin!.write(JSON.stringify({channel:this.channel,document:buildAppDocument(html,this.channel,trustedBootstrap)})+"\n");
     const timer=setTimeout(()=>this.fail(new Error("Pixel startup timed out. "+this.diagnostics)),20_000);timer.unref();
     try{await started}finally{clearTimeout(timer)}
   }
@@ -170,16 +173,18 @@ export class PixelBrowser {
     if(this.closed)return;
     this.viewport={...viewport};this.send(this.size("size"));
   }
-  private requestInput(input:unknown):Promise<void>{
-    if(this.closed||!this.child?.stdin?.writable)return Promise.resolve();
+  private requestInput(input:unknown,type:"input"|"a2ui"|"a2ui-query"="input",widgets?:unknown):Promise<unknown>{
+    if(this.closed||!this.child?.stdin?.writable)return type!=="input" ? Promise.reject(new Error("Pixel session is not running.")) : Promise.resolve();
     if(this.pendingInputs.size>=128)return Promise.reject(new Error("Pixel input queue is full."));
     const id=++this.inputId;
-    return new Promise<void>((resolve,reject)=>{
+    return new Promise<unknown>((resolve,reject)=>{
       const timer=setTimeout(()=>{this.pendingInputs.delete(id);reject(new Error("Pixel input timed out."))},5000);timer.unref();
       this.pendingInputs.set(id,{resolve,reject,timer});
-      this.child!.stdin!.write(JSON.stringify({type:"input",channel:this.channel,id,input})+"\n");
+      this.child!.stdin!.write(JSON.stringify(type!=="input"?{type,channel:this.channel,id,messages:input,widgets}:{type,channel:this.channel,id,input})+"\n");
     });
   }
+  async sendA2ui(messages:unknown,widgets?:unknown):Promise<void>{if(!this.a2uiEnabled)throw new Error("Not an A2UI surface.");await this.requestInput(messages,"a2ui",widgets)}
+  async queryA2ui():Promise<unknown>{if(!this.a2uiEnabled)throw new Error("Not an A2UI surface.");return this.requestInput(undefined,"a2ui-query")}
   async input(input:BrowserInput):Promise<void>{await this.requestInput(input)}
   async pointer(event:TuiMouseEvent,x:number,y:number):Promise<void>{await this.requestInput({kind:"pointer",event,x,y})}
   focus(focused:boolean):void{this.send({type:"focus",focused})}

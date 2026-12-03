@@ -62,6 +62,11 @@ ipcMain.on("pi-web-component", (event, message) => {
   if (message.kind === "submit" && typeof message.payload === "string") {
     if (Buffer.byteLength(message.payload,"utf8") > 65536) { fail(new Error("Submission exceeds 64 KiB.")); return; }
     send("submit", {payload:message.payload});
+  } else if (message.kind === "a2ui" && typeof message.payload === "string") {
+    if (Buffer.byteLength(message.payload,"utf8") > 65536) { fail(new Error("A2UI message exceeds 64 KiB.")); return; }
+    send("a2ui", {payload:message.payload});
+  } else if (message.kind === "a2ui-ack" && Number.isSafeInteger(message.id)) {
+    send("a2ui-ack", {id:message.id, error:typeof message.error === "string" ? message.error.slice(0,2000) : undefined, data:message.data});
   } else if (message.kind === "error") fail(new Error(String(message.message).slice(0,2000)));
 });
 
@@ -70,7 +75,14 @@ lines.on("line", async (line) => {
   if (channel) {
     try {
       const request=JSON.parse(line);
-      if(request.type!=="input"||request.channel!==channel)return;
+      if(request.channel!==channel)return;
+      if(request.type==="a2ui"||request.type==="a2ui-query") {
+        if (!view || !Number.isSafeInteger(request.id)) throw new Error("Invalid A2UI request.");
+        const payload=JSON.stringify({kind:request.type,id:request.id,messages:request.messages,widgets:request.widgets}).replace(/</g,"\\u003c");
+        inputs=inputs.then(()=>view.webContents.executeJavaScript("document.getElementById('component').contentWindow.postMessage("+payload+",'*')")).catch(fail);
+        return;
+      }
+      if(request.type!=="input")return;
       inputs=inputs.then(async()=>{
         if(!dispatch)throw new Error("Pixel input arrived before initialization.");
         await dispatch(request.input);

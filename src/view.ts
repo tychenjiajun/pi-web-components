@@ -3,6 +3,7 @@ import {
   truncateToWidth, type Component, type TUI, type TuiMouseEvent, type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { PixelBrowser, browserViewport, pixelExecutable, type Viewport } from "./pixel/runtime.js";
+import { a2uiRendererBundle } from "./a2ui/bundle.js";
 import { placeholderRows, type PixelFrame } from "./pixel/graphics.js";
 import { translateInput } from "./input.js";
 import { errorMessage, type ComponentEvent, type Presentation } from "./protocol.js";
@@ -46,6 +47,9 @@ export class ComponentView implements Component {
   private viewport: Viewport = { width: 800, height: 480 };
   private inputQueue: Promise<void> = Promise.resolve();
   private pendingInputs = 0;
+  private readonly readyPromise: Promise<void>;
+  private resolveReady!: () => void;
+  private rejectReady!: (error: Error) => void;
 
   constructor(
     private readonly tui: TUI,
@@ -53,6 +57,8 @@ export class ComponentView implements Component {
     private readonly done: (event: ComponentEvent) => void,
     private readonly options: ViewOptions = {},
   ) {
+    this.readyPromise = new Promise<void>((resolve,reject)=>{this.resolveReady=resolve;this.rejectReady=reject});
+    void this.readyPromise.catch(()=>{});
     if (getCapabilities().images !== "kitty") throw new Error(PIXEL_GRAPHICS_HINT);
     if (!pixelExecutable()) throw new Error(PIXEL_SETUP_HINT);
     this.browser = new PixelBrowser({
@@ -72,15 +78,18 @@ export class ComponentView implements Component {
   }
 
   private async start(): Promise<void> {
-    if (this.disposed || this.paused || this.started) return;
+    if (this.disposed || (this.paused && this.presentation.renderer !== "a2ui-v1") || this.started) return;
     this.started = true;
     try {
-      await this.browser.open(this.presentation.html, this.viewport);
+      const bootstrap = this.presentation.renderer === "a2ui-v1" ? await a2uiRendererBundle() : undefined;
+      if (this.disposed) return;
+      await this.browser.open(this.presentation.html, this.viewport, bootstrap);
       if (this.disposed) return;
       this.ready = true;
+      this.resolveReady();
       this.cachedKey = "";
       this.tui.requestRender();
-    } catch (error) { this.fail(error); }
+    } catch (error) { this.rejectReady(new Error(errorMessage(error))); this.fail(error); }
   }
 
   suspend(): void {
@@ -106,6 +115,7 @@ export class ComponentView implements Component {
 
   private finish(event: ComponentEvent): void {
     if (this.finished || this.disposed) return;
+    if (event.status === "message") { this.done(event); return; }
     this.finished = true;
     this.done(event);
     this.dispose();
@@ -113,6 +123,18 @@ export class ComponentView implements Component {
 
   cancel(): void {
     this.finish({ status: "closed" });
+  }
+
+  async sendA2ui(messages: unknown, widgets?: unknown): Promise<void> {
+    if (this.disposed) throw new Error("A2UI surface has been closed.");
+    await this.readyPromise;
+    if (this.disposed) throw new Error("A2UI surface has been closed.");
+    await this.browser.sendA2ui(messages,widgets);
+  }
+
+  async queryA2ui(): Promise<unknown> {
+    if (!this.ready || this.disposed) return undefined;
+    return this.browser.queryA2ui();
   }
 
   private enqueue(operation: () => Promise<void>): void {
@@ -180,6 +202,7 @@ export class ComponentView implements Component {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (!this.ready) this.rejectReady(new Error("Pixel surface was closed before it became ready."));
     if (getCapabilities().images === "kitty") this.tui.terminal.write(deleteKittyImage(this.imageId));
     this.pixelFrame = undefined;
     this.cachedLines = [];
