@@ -1,6 +1,6 @@
 {
   "name": "pi-web-components",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Render standards-native Web Components inside the Pi terminal with Pixel and return structured interaction results.",
   "keywords": [
     "custom-elements",
@@ -37,28 +37,28 @@
     "test:pixel-tui": "python3 test/tui-smoke.py"
   },
   "dependencies": {
-    "@a2ui/lit": "0.17.0",
-    "@a2ui/markdown-it": "0.2.5",
-    "@a2ui/web_core": "0.17.0",
-    "@zenbu-labs/pixel": "0.3.9",
+    "@a2ui/lit": "0.17.1",
+    "@a2ui/markdown-it": "0.2.6",
+    "@a2ui/web_core": "0.18.0",
+    "@zenbu-labs/pixel": "0.4.20",
     "esbuild": "0.28.2",
     "lit": "3.3.3",
-    "react": "18.3.1",
+    "react": "19.3.1",
     "zod": "3.25.76"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0",
-    "@types/node": "^22.20.7",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
+    "@types/node": "^26.6.12",
     "@xterm/headless": "6.0.0",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
-    "oxfmt": "^0.81.0",
-    "oxlint": "^1.96.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
-    "tsx": "^4.20.0",
-    "typebox": "^1.4.7",
+    "tsx": "^4.23.16",
+    "typebox": "^1.4.9",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
