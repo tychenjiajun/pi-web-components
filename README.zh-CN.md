@@ -23,7 +23,7 @@ pi --tui-mode fullscreen -e ./index.ts
 
 扩展也支持使用 A2UI v1.0 组合和更新界面，并允许 agent 在会话中创建 Web Component。使用 `list_a2ui_catalogs` 查看目录，`present_a2ui` 创建界面，`update_a2ui` 更新界面；`register_session_web_component` 可注册即时组件供 A2UI 的 `SessionWidget` 使用。注册内容会保存在 Pi 会话历史中；不要在组件源码中放入秘密。具体格式、限制与安全说明见 [A2UI surfaces](README.md#a2ui-surfaces)。
 
-`setup:pixel` 会显式下载 Pixel 体积不小的定制 Electron 运行时。本仓库的 pnpm 配置抑制了该依赖的 postinstall；其他包管理器或安装环境可能会自动执行上游 Pixel 的下载脚本。Pixel 固定为 0.4.20 版本，当前需要其定制版 Electron 45.5.0；普通 Electron 二进制无法替换。
+`setup:pixel` 会显式下载 Pixel 体积不小的定制 Electron 运行时。本仓库的 pnpm 配置抑制了该依赖的 postinstall；其他包管理器或安装环境可能会自动执行上游 Pixel 的下载脚本。Pixel 固定为 0.5.1 版本，当前需要其定制版 Electron 45.5.0；普通 Electron 二进制无法替换。
 
 安装脚本使用上游的 SHA-256 校验。如果发布包下载受阻或过慢，可以从[官方发布页](https://github.com/zenbu-labs/terminal-browser/releases/tag/electron-v45.5.0)下载对应的官方 ZIP、`electron.d.ts` 与 `SHASUMS256.txt`，然后运行：
 

@@ -63,7 +63,6 @@ export class PixelBrowser {
   private closing?: Promise<void>;
   private finished = false;
   private a2uiEnabled = false;
-  private viewport: Viewport = { width: 800, height: 480 };
   private diagnostics = "";
   private channel = randomUUID();
   private pendingReject?: (error: Error) => void;
@@ -106,7 +105,6 @@ export class PixelBrowser {
   private async start(html: string, viewport: Viewport, trustedBootstrap?: string): Promise<void> {
     const executable = pixelExecutable();
     if (!executable) throw new Error("Pixel Electron runtime not found. Run 'pnpm setup:pixel' in pi-web-components.");
-    this.viewport = { ...viewport };
     this.dir = await mkdtemp(join(tmpdir(), "pwc-"));
     if (this.closed) return;
     const socketPath = join(this.dir, "control.sock");
@@ -288,9 +286,8 @@ export class PixelBrowser {
     this.pendingReject = undefined;
     this.complete({ status: "error", message: errorMessage(error) });
   }
-  async resize(viewport: Viewport): Promise<void> {
+  async resize(_viewport: Viewport): Promise<void> {
     if (this.closed) return;
-    this.viewport = { ...viewport };
     this.send(this.size("size"));
   }
   private requestInput(

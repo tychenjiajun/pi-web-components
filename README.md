@@ -23,7 +23,7 @@ Components can also live on disk as reusable, named definitions in `.pi/web-comp
 
 The agent can also use A2UI v1.0 to compose and update surfaces, and register new Web Components during the session. See [A2UI surfaces](#a2ui-surfaces) and [the architecture](docs/A2UI-ARCHITECTURE.md). Session registrations are reconstructed from successful tool results on the active Pi session branch without executing their code. Pi stores the component source in session history; do not put secrets in it.
 
-`setup:pixel` explicitly downloads Pixel's large, patched Electron runtime. The pnpm configuration in this checkout suppresses that dependency postinstall; other package managers/install contexts may run upstream Pixel's downloader automatically. Version 0.4.20 of Pixel is pinned and currently requires its patched Electron 45.5.0; an ordinary Electron binary is not interchangeable.
+`setup:pixel` explicitly downloads Pixel's large, patched Electron runtime. The pnpm configuration in this checkout suppresses that dependency postinstall; other package managers/install contexts may run upstream Pixel's downloader automatically. Version 0.5.1 of Pixel is pinned and currently requires its patched Electron 45.5.0; an ordinary Electron binary is not interchangeable.
 
 The setup script uses upstream's SHA-256 verification. If release downloads are blocked or slow, download the matching official ZIP, `electron.d.ts`, and `SHASUMS256.txt` from the [official release](https://github.com/zenbu-labs/terminal-browser/releases/tag/electron-v45.5.0), then run:
 

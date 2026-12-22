@@ -3,8 +3,16 @@ allowBuilds:
   "@zenbu-labs/pixel": false # Explicit pnpm setup:pixel downloads the large patched runtime.
   protobufjs: false
 minimumReleaseAgeExclude:
-  - "@zenbu-labs/pixel-native-darwin-arm64@0.4.20"
-  - "@zenbu-labs/pixel-native-darwin-x64@0.4.20"
-  - "@zenbu-labs/pixel-native-linux-arm64@0.4.20"
-  - "@zenbu-labs/pixel-native-linux-x64@0.4.20"
-  - "@zenbu-labs/pixel@0.4.20"
+  - "@zenbu-labs/pixel-native-darwin-arm64@0.5.1"
+  - "@zenbu-labs/pixel-native-darwin-x64@0.5.1"
+  - "@zenbu-labs/pixel-native-linux-arm64@0.5.1"
+  - "@zenbu-labs/pixel-native-linux-x64@0.5.1"
+  - "@zenbu-labs/pixel@0.5.1"
+  - "@earendil-works/pi-agent-core@1.11.0"
+  - "@earendil-works/pi-ai@1.11.0"
+  - "@earendil-works/pi-codemode@1.11.0"
+  - "@earendil-works/pi-coding-agent@1.11.0"
+  - "@earendil-works/pi-mcp@1.11.0"
+  - "@earendil-works/pi-schema@1.11.0"
+  - "@earendil-works/pi-telemetry@1.11.0"
+  - "@earendil-works/pi-tui@1.11.0"
