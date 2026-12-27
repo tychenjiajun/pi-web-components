@@ -14,6 +14,9 @@ graphicsPipe.unref();
 const replies = new net.Socket({ fd: 4, readable: false, writable: true });
 replies.unref();
 const { app, ipcMain } = require("electron");
+// Pixel 0.6.0 gates WebContents behind a browser-host provider: importing the
+// electron entry installs it (app/screen/clipboard + PageHost) before createRoot.
+require("@zenbu-labs/pixel/electron");
 const { createRoot } = require("@zenbu-labs/pixel");
 const { makeInput } = require("./input.cjs");
 const directory = process.argv[2];
